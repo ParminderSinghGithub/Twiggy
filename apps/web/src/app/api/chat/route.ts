@@ -1,0 +1,43 @@
+import { google } from '@ai-sdk/google';
+import { streamText } from 'ai';
+import {
+  buildGenieSystemPrompt,
+  createMcpToolsForUser,
+  fetchGenieContext,
+} from '@/lib/genie-mcp';
+
+export const maxDuration = 60;
+
+export async function POST(req: Request) {
+  const authHeader = req.headers.get('authorization');
+  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+
+  if (!token) {
+    return new Response(JSON.stringify({ error: 'Missing Bearer token' }), {
+      status: 401,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  const { messages } = await req.json();
+  const apiBaseUrl = process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+  const modelName = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+
+  const [ctx, mcp] = await Promise.all([
+    fetchGenieContext(apiBaseUrl, token),
+    createMcpToolsForUser(apiBaseUrl, token),
+  ]);
+
+  const result = streamText({
+    model: google(modelName),
+    system: buildGenieSystemPrompt(ctx),
+    messages,
+    tools: mcp.tools,
+    maxSteps: 8,
+    onFinish: async () => {
+      await mcp.close();
+    },
+  });
+
+  return result.toDataStreamResponse();
+}
