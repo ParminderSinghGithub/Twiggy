@@ -1,5 +1,5 @@
 import { google } from '@ai-sdk/google';
-import { streamText } from 'ai';
+import { convertToModelMessages, stepCountIs, streamText } from 'ai';
 import {
   buildGenieSystemPrompt,
   createMcpToolsForUser,
@@ -20,7 +20,8 @@ export async function POST(req: Request) {
   }
 
   const { messages } = await req.json();
-  const apiBaseUrl = process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+  const apiBaseUrl =
+    process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
   const modelName = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 
   const [ctx, mcp] = await Promise.all([
@@ -31,13 +32,13 @@ export async function POST(req: Request) {
   const result = streamText({
     model: google(modelName),
     system: buildGenieSystemPrompt(ctx),
-    messages,
+    messages: convertToModelMessages(messages),
     tools: mcp.tools,
-    maxSteps: 8,
+    stopWhen: stepCountIs(8),
     onFinish: async () => {
       await mcp.close();
     },
   });
 
-  return result.toDataStreamResponse();
+  return result.toUIMessageStreamResponse();
 }

@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
+import { DefaultChatTransport } from 'ai';
 import {
   Bot,
   CheckCircle2,
@@ -83,24 +84,46 @@ export default function GeniePage() {
   const [authError, setAuthError] = useState('');
 
   // Voice ordering state (Bonus)
+  const [input, setInput] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [ttsEnabled, setTtsEnabled] = useState(false);
   const [expandedTools, setExpandedTools] = useState<Record<string, boolean>>({});
   const chatEndRef = useRef<HTMLDivElement>(null);
 
-  const { messages, input, setInput, handleInputChange, handleSubmit, isLoading, append } = useChat({
-    api: '/api/chat',
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    onFinish: (message) => {
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: '/api/chat',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      }),
+    [token]
+  );
+
+  const { messages, sendMessage, status } = useChat({
+    transport,
+    onFinish: ({ message }) => {
       refreshCartAndOrders();
-      if (ttsEnabled && typeof window !== 'undefined' && 'speechSynthesis' in window && message.content) {
+      const textContent = message.parts
+        .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+        .map((p) => p.text)
+        .join(' ');
+      if (ttsEnabled && typeof window !== 'undefined' && 'speechSynthesis' in window && textContent) {
         window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(message.content.slice(0, 300));
+        const utter = new SpeechSynthesisUtterance(textContent.slice(0, 300));
         utter.lang = 'en-IN';
         window.speechSynthesis.speak(utter);
       }
     },
   });
+
+  const isLoading = status === 'submitted' || status === 'streaming';
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!input.trim() || isLoading || !token) return;
+    sendMessage({ text: input });
+    setInput('');
+  }
 
   async function refreshCartAndOrders(activeToken = token) {
     if (!activeToken) return;
@@ -369,7 +392,7 @@ export default function GeniePage() {
                   {starterPrompts.map((prompt) => (
                     <button
                       key={prompt}
-                      onClick={() => append({ role: 'user', content: prompt })}
+                      onClick={() => sendMessage({ text: prompt })}
                       className="rounded-xl border border-[#232a3b] bg-[#181e2c] px-3 py-2.5 text-left text-xs text-gray-300 transition hover:border-orange-500/60 hover:text-white"
                     >
                       {prompt}
@@ -392,55 +415,68 @@ export default function GeniePage() {
                   }`}
                 >
                   {/* Visible MCP Tool-Call Trace (G1) */}
-                  {m.toolInvocations && m.toolInvocations.length > 0 && (
-                    <div className="mb-2.5 space-y-1.5">
-                      {m.toolInvocations.map((ti) => {
-                        const isOpen = expandedTools[ti.toolCallId];
-                        return (
-                          <div
-                            key={ti.toolCallId}
-                            className="rounded-lg border border-[#263044] bg-[#0e121b] text-xs"
+                  {m.parts
+                    ?.filter((p) => p.type.startsWith('tool-') || p.type === 'dynamic-tool')
+                    .map((part, idx) => {
+                      const p = part as unknown as {
+                        type: string;
+                        toolCallId?: string;
+                        toolName?: string;
+                        input?: unknown;
+                        output?: unknown;
+                        state?: string;
+                      };
+                      const callId = p.toolCallId || `${m.id}-${idx}`;
+                      const name = p.toolName || p.type.replace(/^tool-/, '');
+                      const isOpen = expandedTools[callId];
+                      return (
+                        <div
+                          key={callId}
+                          className="mb-2 rounded-lg border border-[#263044] bg-[#0e121b] text-xs"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedTools((prev) => ({
+                                ...prev,
+                                [callId]: !prev[callId],
+                              }))
+                            }
+                            className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-gray-300 hover:text-white"
                           >
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setExpandedTools((prev) => ({
-                                  ...prev,
-                                  [ti.toolCallId]: !prev[ti.toolCallId],
-                                }))
-                              }
-                              className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-gray-300 hover:text-white"
-                            >
-                              <span className="flex items-center gap-1.5 font-mono text-[11px]">
-                                <Wrench className="h-3 w-3 text-orange-400" />
-                                {ti.toolName}
-                                <span className="rounded bg-[#1b2333] px-1.5 py-0.5 text-[10px] text-emerald-400">
-                                  {ti.state === 'result' ? 'done' : 'running'}
-                                </span>
+                            <span className="flex items-center gap-1.5 font-mono text-[11px]">
+                              <Wrench className="h-3 w-3 text-orange-400" />
+                              {name}
+                              <span className="rounded bg-[#1b2333] px-1.5 py-0.5 text-[10px] text-emerald-400">
+                                {p.state === 'output-available' ? 'done' : 'running'}
                               </span>
-                              {isOpen ? (
-                                <ChevronDown className="h-3.5 w-3.5" />
-                              ) : (
-                                <ChevronRight className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                            {isOpen && (
-                              <div className="border-t border-[#263044] p-2 font-mono text-[11px] text-gray-400">
-                                <div className="mb-1 text-gray-300">args: {JSON.stringify(ti.args)}</div>
-                                {ti.state === 'result' && (
-                                  <pre className="max-h-36 overflow-auto whitespace-pre-wrap text-[10px] text-emerald-300/90">
-                                    {JSON.stringify(ti.result, null, 2)}
-                                  </pre>
-                                )}
-                              </div>
+                            </span>
+                            {isOpen ? (
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5" />
                             )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                          </button>
+                          {isOpen && (
+                            <div className="border-t border-[#263044] p-2 font-mono text-[11px] text-gray-400">
+                              <div className="mb-1 text-gray-300">args: {JSON.stringify(p.input)}</div>
+                              {p.output !== undefined && (
+                                <pre className="max-h-36 overflow-auto whitespace-pre-wrap text-[10px] text-emerald-300/90">
+                                  {JSON.stringify(p.output, null, 2)}
+                                </pre>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
 
-                  <div className="whitespace-pre-wrap">{m.content}</div>
+                  <div className="whitespace-pre-wrap">
+                    {m.parts
+                      ?.filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+                      .map((p) => p.text)
+                      .join('')}
+                  </div>
                 </div>
               </div>
             ))}
@@ -468,7 +504,7 @@ export default function GeniePage() {
 
               <input
                 value={input}
-                onChange={handleInputChange}
+                onChange={(e) => setInput(e.target.value)}
                 placeholder="Order food in English or Hinglish (e.g. 'spicy veg under 300 in 30 mins')..."
                 className="flex-1 rounded-xl border border-[#232a3b] bg-[#161b29] px-4 py-2.5 text-sm text-white placeholder-gray-500 focus:border-orange-500 focus:outline-none"
               />

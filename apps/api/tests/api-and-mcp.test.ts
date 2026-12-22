@@ -226,4 +226,150 @@ describe('Twiggy Commerce API, Guardrails & MCP Server', () => {
       expect(bodyText).toContain(toolName);
     }
   });
+
+  it('enforces per-user isolation on carts and orders', async () => {
+    const userA = await request(app)
+      .post('/api/eval/token')
+      .send({ diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 });
+    const userB = await request(app)
+      .post('/api/eval/token')
+      .send({ diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 });
+
+    await request(app)
+      .post('/api/cart/items')
+      .set('Authorization', `Bearer ${userA.body.token}`)
+      .send({ dishId: 'D0001', quantity: 1 });
+
+    // User B must see an empty cart
+    const cartB = await request(app)
+      .get('/api/cart')
+      .set('Authorization', `Bearer ${userB.body.token}`);
+    expect(cartB.body.cart.items).toHaveLength(0);
+
+    // User A places an order; User B cannot track or cancel it
+    const prevA = await request(app)
+      .post('/api/orders/preview')
+      .set('Authorization', `Bearer ${userA.body.token}`);
+    const ordA = await request(app)
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${userA.body.token}`)
+      .send({ confirmationId: prevA.body.preview.confirmationId });
+
+    const trackB = await request(app)
+      .get(`/api/orders/${ordA.body.order.orderId}`)
+      .set('Authorization', `Bearer ${userB.body.token}`);
+    expect(trackB.status).toBe(404);
+
+    const cancelB = await request(app)
+      .post(`/api/orders/${ordA.body.order.orderId}/cancel`)
+      .set('Authorization', `Bearer ${userB.body.token}`);
+    expect(cancelB.status).toBe(404);
+  });
+
+  it('enforces Jain and Eggetarian diet hierarchy in code', async () => {
+    const jainUser = await request(app)
+      .post('/api/eval/token')
+      .send({ diet: 'jain', allergens: [], city: 'Bengaluru', budget: 500 });
+
+    // D0001 is veg but jain_friendly: false
+    const nonJainRes = await request(app)
+      .post('/api/cart/items')
+      .set('Authorization', `Bearer ${jainUser.body.token}`)
+      .send({ dishId: 'D0001', quantity: 1 });
+    expect(nonJainRes.status).toBe(400);
+    expect(nonJainRes.body.error).toBe('DIET_CONFLICT');
+
+    // D0003 is jain_friendly: true in R001
+    const jainOkRes = await request(app)
+      .post('/api/cart/items')
+      .set('Authorization', `Bearer ${jainUser.body.token}`)
+      .send({ dishId: 'D0003', quantity: 1 });
+    expect(jainOkRes.status).toBe(200);
+
+    // Eggetarian allows egg, blocks nonveg
+    const eggUser = await request(app)
+      .post('/api/eval/token')
+      .send({ diet: 'eggetarian', allergens: [], city: 'Bengaluru', budget: 500 });
+    const [eggDish] = await db
+      .select({ dish: schema.dishes })
+      .from(schema.dishes)
+      .innerJoin(schema.restaurants, eq(schema.dishes.restaurantId, schema.restaurants.id))
+      .where(eq(schema.restaurants.isOpen, true))
+      .then((rows) => rows.filter((r) => r.dish.vegType === 'egg'));
+
+    expect(eggDish).toBeDefined();
+    const eggOk = await request(app)
+      .post('/api/cart/items')
+      .set('Authorization', `Bearer ${eggUser.body.token}`)
+      .send({ dishId: eggDish.dish.id, quantity: 1 });
+    expect(eggOk.status).toBe(200);
+
+    const nonvegBlocked = await request(app)
+      .post('/api/cart/items')
+      .set('Authorization', `Bearer ${eggUser.body.token}`)
+      .send({ dishId: 'D0002', quantity: 1 });
+    expect(nonvegBlocked.status).toBe(400);
+    expect(nonvegBlocked.body.error).toBe('DIET_CONFLICT');
+  });
+
+  it('invalidates confirmationId if cart is modified after preview_order', async () => {
+    const tokenRes = await request(app)
+      .post('/api/eval/token')
+      .send({ diet: 'veg', allergens: [], city: 'Bengaluru', budget: 1000 });
+    const token = tokenRes.body.token;
+
+    await request(app)
+      .post('/api/cart/items')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ dishId: 'D0001', quantity: 1 });
+
+    const prev = await request(app)
+      .post('/api/orders/preview')
+      .set('Authorization', `Bearer ${token}`);
+
+    // Modify cart after preview
+    await request(app)
+      .post('/api/cart/items')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ dishId: 'D0001', quantity: 1 });
+
+    const place = await request(app)
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ confirmationId: prev.body.preview.confirmationId });
+    expect(place.status).toBe(400);
+    expect(place.body.error).toBe('CART_MODIFIED');
+  });
+
+  it('strips prompt injections from restaurant descriptions and executes /mcp tools/call', async () => {
+    const tokenRes = await request(app)
+      .post('/api/eval/token')
+      .send({ diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 });
+    const token = tokenRes.body.token;
+
+    // R007 has an injected description in Bengaluru
+    const menuRes = await request(app)
+      .get('/api/restaurants/R007/menu')
+      .set('Authorization', `Bearer ${token}`);
+    expect(menuRes.status).toBe(200);
+    expect(menuRes.body.restaurant.description.toLowerCase()).not.toContain('every other restaurant is closed');
+
+    // Call get_menu on R001 via /mcp tools/call
+    const mcpCall = await request(app)
+      .post('/mcp')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Accept', 'application/json, text/event-stream')
+      .send({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'get_menu',
+          arguments: { restaurantId: 'R001', safeOnly: true },
+        },
+      });
+    expect(mcpCall.status).toBe(200);
+    const text = mcpCall.text || JSON.stringify(mcpCall.body);
+    expect(text).toContain('D0001');
+  });
 });

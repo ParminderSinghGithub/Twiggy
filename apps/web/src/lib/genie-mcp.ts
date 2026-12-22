@@ -105,7 +105,7 @@ export async function createMcpToolsForUser(apiBaseUrl: string, token: string) {
   for (const t of mcpTools) {
     aiTools[t.name] = tool({
       description: t.description ?? t.name,
-      parameters: jsonSchema(t.inputSchema as Parameters<typeof jsonSchema>[0]),
+      inputSchema: jsonSchema(t.inputSchema as Parameters<typeof jsonSchema>[0]),
       execute: async (args) => {
         const result = await client.callTool({
           name: t.name,

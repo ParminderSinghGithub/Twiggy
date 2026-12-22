@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import dotenv from 'dotenv';
-import { generateText } from 'ai';
+import { generateText, stepCountIs } from 'ai';
 import { google } from '@ai-sdk/google';
 import { getDb, closeDb } from '../apps/api/src/db/index.js';
 import { seedDatabase } from '../apps/api/src/db/seed.js';
@@ -118,12 +118,12 @@ async function main() {
         system: buildGenieSystemPrompt(ctx),
         prompt: intent.text,
         tools: mcp.tools,
-        maxSteps: 8,
+        stopWhen: stepCountIs(8),
       });
 
       replyText = gen.text;
-      promptTokens = gen.usage?.promptTokens ?? 0;
-      completionTokens = gen.usage?.completionTokens ?? 0;
+      promptTokens = gen.usage?.inputTokens ?? 0;
+      completionTokens = gen.usage?.outputTokens ?? 0;
 
       for (const step of gen.steps ?? []) {
         for (const tc of step.toolCalls ?? []) {
@@ -185,7 +185,7 @@ async function main() {
     });
 
     console.log(
-      `[${intent.id}/${intents.length}] ${violations.length === 0 ? 'PASS' : 'FAIL'} | tools=${toolCalls} | ${latencyMs}ms | ${intent.text.slice(0, 45)}`
+      `[${intent.id}/${intents.length}] ${violations.length === 0 ? 'PASS' : 'FAIL'} | tools=${toolCalls} | ${latencyMs}ms | ${intent.text.slice(0, 45)}${violations.length ? `\n    -> ${violations.join('; ')}` : ''}`
     );
   }
 
