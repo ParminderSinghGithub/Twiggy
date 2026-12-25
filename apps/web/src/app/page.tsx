@@ -9,7 +9,10 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Eye,
+  EyeOff,
   LogIn,
+  LogOut,
   Mic,
   MicOff,
   Package,
@@ -68,6 +71,44 @@ interface OrderState {
 
 const ORDER_STEPS = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'];
 
+function formatToolLabel(
+  name: string,
+  input: Record<string, unknown> | undefined,
+  output: Record<string, unknown> | undefined,
+  done: boolean
+): string {
+  switch (name) {
+    case 'search_restaurants': {
+      const count = typeof output?.count === 'number' ? output.count : undefined;
+      return done
+        ? `Found ${count ?? ''} restaurants${input?.cuisine ? ` (${input.cuisine})` : ''}`.trim()
+        : 'Searching nearby restaurants...';
+    }
+    case 'get_menu': {
+      const restName = (output?.restaurant as { name?: string } | undefined)?.name;
+      return done
+        ? `Checked menu${restName ? ` • ${restName}` : ''}`
+        : `Loading menu${input?.restaurantId ? ` (${input.restaurantId})` : ''}...`;
+    }
+    case 'add_to_cart':
+      return done ? 'Updated your cart' : 'Updating cart...';
+    case 'view_cart':
+      return done ? 'Checked your cart' : 'Checking cart...';
+    case 'preview_order':
+      return done ? 'Prepared order preview' : 'Preparing order preview...';
+    case 'place_order':
+      return done ? 'Order placed' : 'Placing order...';
+    case 'track_order':
+      return done ? 'Checked live order status' : 'Checking order status...';
+    case 'cancel_order':
+      return done ? 'Cancelled order' : 'Cancelling order...';
+    case 'update_profile':
+      return done ? 'Updated your profile' : 'Updating profile...';
+    default:
+      return name;
+  }
+}
+
 export default function GeniePage() {
   const [token, setToken] = useState<string>('');
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -78,6 +119,9 @@ export default function GeniePage() {
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [signupName, setSignupName] = useState('');
   const [signupCity, setSignupCity] = useState('Bengaluru');
   const [signupAddress, setSignupAddress] = useState('');
@@ -380,9 +424,29 @@ export default function GeniePage() {
     }
   }
 
+  function handleLogout() {
+    localStorage.removeItem('twiggy_token');
+    tokenRef.current = '';
+    setToken('');
+    setUser(null);
+    setMessages([]);
+    setCart(null);
+    setOrders([]);
+    setEmail('');
+    setPassword('');
+    setConfirmPassword('');
+    setAuthError('');
+    setAuthMode('login');
+    setShowAuthModal(true);
+  }
+
   async function handleAuthSubmit(e: React.FormEvent) {
     e.preventDefault();
     setAuthError('');
+    if (authMode === 'signup' && password !== confirmPassword) {
+      setAuthError('Passwords do not match.');
+      return;
+    }
     const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/signup';
     const body =
       authMode === 'login'
@@ -546,13 +610,25 @@ export default function GeniePage() {
             {ttsEnabled ? <Volume2 className="h-4 w-4 text-orange-400" /> : <VolumeX className="h-4 w-4" />}
           </button>
 
-          <button
-            onClick={() => setShowAuthModal(true)}
-            className="flex items-center gap-1.5 rounded-lg border border-[#232a3b] bg-[#161b29] px-3 py-1.5 text-xs font-medium text-gray-200 hover:border-orange-500/50"
-          >
-            <LogIn className="h-3.5 w-3.5" />
-            Switch User
-          </button>
+          {user ? (
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex items-center gap-1.5 rounded-lg border border-[#232a3b] bg-[#161b29] px-3 py-1.5 text-xs font-medium text-gray-200 hover:border-rose-500/50 hover:text-white"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Log Out
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowAuthModal(true)}
+              className="flex items-center gap-1.5 rounded-lg border border-[#232a3b] bg-[#161b29] px-3 py-1.5 text-xs font-medium text-gray-200 hover:border-orange-500/50"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              Log In
+            </button>
+          )}
         </div>
       </header>
 
@@ -609,7 +685,14 @@ export default function GeniePage() {
                       };
                       const callId = p.toolCallId || `${m.id}-${idx}`;
                       const name = p.toolName || p.type.replace(/^tool-/, '');
+                      const isDone = p.state === 'output-available';
                       const isOpen = expandedTools[callId];
+                      const label = formatToolLabel(
+                        name,
+                        p.input as Record<string, unknown> | undefined,
+                        p.output as Record<string, unknown> | undefined,
+                        isDone
+                      );
                       return (
                         <div
                           key={callId}
@@ -625,22 +708,33 @@ export default function GeniePage() {
                             }
                             className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-gray-300 hover:text-white"
                           >
-                            <span className="flex items-center gap-1.5 font-mono text-[11px]">
+                            <span className="flex items-center gap-1.5 text-[11px]">
                               <Wrench className="h-3 w-3 text-orange-400" />
-                              {name}
-                              <span className="rounded bg-[#1b2333] px-1.5 py-0.5 text-[10px] text-emerald-400">
-                                {p.state === 'output-available' ? 'done' : 'running'}
+                              <span className="font-medium text-gray-200">{label}</span>
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10px] ${
+                                  isDone
+                                    ? 'bg-emerald-500/15 text-emerald-400'
+                                    : 'bg-amber-500/15 text-amber-300'
+                                }`}
+                              >
+                                {isDone ? 'done' : 'working'}
                               </span>
                             </span>
-                            {isOpen ? (
-                              <ChevronDown className="h-3.5 w-3.5" />
-                            ) : (
-                              <ChevronRight className="h-3.5 w-3.5" />
-                            )}
+                            <span className="flex items-center gap-1 text-[10px] text-gray-500">
+                              <span>{isOpen ? 'Hide' : 'Details'}</span>
+                              {isOpen ? (
+                                <ChevronDown className="h-3 w-3" />
+                              ) : (
+                                <ChevronRight className="h-3 w-3" />
+                              )}
+                            </span>
                           </button>
                           {isOpen && (
                             <div className="border-t border-[#263044] p-2 font-mono text-[11px] text-gray-400">
-                              <div className="mb-1 text-gray-300">args: {JSON.stringify(p.input)}</div>
+                              <div className="mb-1 text-gray-300">
+                                {name}({JSON.stringify(p.input)})
+                              </div>
                               {p.output !== undefined && (
                                 <pre className="max-h-36 overflow-auto whitespace-pre-wrap text-[10px] text-emerald-300/90">
                                   {JSON.stringify(p.output, null, 2)}
@@ -906,18 +1000,49 @@ export default function GeniePage() {
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-gray-300">Password</label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 6 characters"
-                required
-                className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="At least 6 characters"
+                  required
+                  className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 pr-10 text-sm text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
 
             {authMode === 'signup' && (
               <>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-300">Confirm Password</label>
+                  <div className="relative">
+                    <input
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter your password"
+                      required
+                      className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 pr-10 text-sm text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword((v) => !v)}
+                      title={showConfirmPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+                    >
+                      {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-gray-300">Full Name</label>
                   <input
@@ -999,14 +1124,6 @@ export default function GeniePage() {
               className="w-full rounded-lg bg-orange-500 py-2 text-sm font-medium text-white hover:bg-orange-600"
             >
               {authMode === 'login' ? 'Log In' : 'Create Account'}
-            </button>
-
-            <button
-              type="button"
-              onClick={loginDemo}
-              className="w-full rounded-lg border border-[#2a3347] bg-[#181e2c] py-2 text-xs font-medium text-gray-300 hover:border-orange-500/50 hover:text-white"
-            >
-              Try Demo Account (Aarav • Veg • No Peanut)
             </button>
           </form>
         </div>
