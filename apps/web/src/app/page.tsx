@@ -11,6 +11,7 @@ import {
   Clock,
   Eye,
   EyeOff,
+  LocateFixed,
   LogIn,
   LogOut,
   Mic,
@@ -125,15 +126,18 @@ export default function GeniePage() {
   const [signupName, setSignupName] = useState('');
   const [signupCity, setSignupCity] = useState('Bengaluru');
   const [signupAddress, setSignupAddress] = useState('');
+  const [signupCoords, setSignupCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [signupDiet, setSignupDiet] = useState<'veg' | 'jain' | 'eggetarian' | 'nonveg'>('veg');
   const [signupAllergens, setSignupAllergens] = useState('');
   const [signupBudget, setSignupBudget] = useState('500');
   const [authError, setAuthError] = useState('');
+  const [locating, setLocating] = useState(false);
 
   // Edit profile state
   const [editName, setEditName] = useState('');
   const [editCity, setEditCity] = useState('Bengaluru');
   const [editAddress, setEditAddress] = useState('');
+  const [editCoords, setEditCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [editDiet, setEditDiet] = useState<'veg' | 'jain' | 'eggetarian' | 'nonveg'>('veg');
   const [editAllergens, setEditAllergens] = useState('');
   const [editBudget, setEditBudget] = useState('500');
@@ -366,11 +370,92 @@ export default function GeniePage() {
     }
   }, [status, token, messages, user?.id]);
 
+  async function geocodeAddress(address: string, city: string): Promise<{ lat: number; lng: number } | null> {
+    try {
+      const q = encodeURIComponent(`${address}, ${city}, India`);
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${q}&limit=1`, {
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as Array<{ lat: string; lon: string }>;
+      if (data[0]) {
+        return { lat: Number(data[0].lat), lng: Number(data[0].lon) };
+      }
+    } catch {
+      // fallback to city centroid on backend
+    }
+    return null;
+  }
+
+  function detectLiveLocation(target: 'signup' | 'edit') {
+    if (typeof window === 'undefined' || !('geolocation' in navigator)) {
+      const msg = 'Geolocation is not supported by your browser.';
+      if (target === 'signup') setAuthError(msg);
+      else setProfileError(msg);
+      return;
+    }
+    setLocating(true);
+    if (target === 'signup') setAuthError('');
+    else setProfileError('');
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        let resolvedAddress = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+        let matchedCity: string | null = null;
+
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`,
+            { signal: AbortSignal.timeout(4000) }
+          );
+          if (res.ok) {
+            const data = (await res.json()) as {
+              display_name?: string;
+              address?: { city?: string; town?: string; state_district?: string; suburb?: string; road?: string };
+            };
+            if (data.display_name) {
+              resolvedAddress = data.display_name.split(',').slice(0, 3).join(',').trim();
+            }
+            const rawCity =
+              data.address?.city || data.address?.town || data.address?.state_district || '';
+            const supported = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Pune', 'Chennai'];
+            matchedCity =
+              supported.find((c) => rawCity.toLowerCase().includes(c.toLowerCase())) ||
+              (rawCity.toLowerCase().includes('bangalore') ? 'Bengaluru' : null);
+          }
+        } catch {
+          // keep lat/lng string fallback
+        }
+
+        if (target === 'signup') {
+          setSignupAddress(resolvedAddress);
+          setSignupCoords({ lat, lng });
+          if (matchedCity) setSignupCity(matchedCity);
+        } else {
+          setEditAddress(resolvedAddress);
+          setEditCoords({ lat, lng });
+          if (matchedCity) setEditCity(matchedCity);
+        }
+        setLocating(false);
+      },
+      () => {
+        const msg = 'Could not access live location. Please allow location permission or enter address manually.';
+        if (target === 'signup') setAuthError(msg);
+        else setProfileError(msg);
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  }
+
   function openEditProfile() {
     if (!user) return;
     setEditName(user.name);
     setEditCity(user.city);
     setEditAddress(user.address);
+    setEditCoords(null);
     setEditDiet(user.diet);
     setEditAllergens(user.allergens.join(', '));
     setEditBudget(String(user.defaultBudget));
@@ -384,6 +469,7 @@ export default function GeniePage() {
     setProfileSaving(true);
     setProfileError('');
     try {
+      const resolvedCoords = editCoords ?? (await geocodeAddress(editAddress.trim(), editCity));
       const res = await fetch(`${API_URL}/api/profile`, {
         method: 'PATCH',
         headers: {
@@ -394,6 +480,7 @@ export default function GeniePage() {
           name: editName.trim() || user?.name,
           city: editCity,
           address: editAddress.trim(),
+          ...(resolvedCoords ? { lat: resolvedCoords.lat, lng: resolvedCoords.lng } : {}),
           diet: editDiet,
           allergens: editAllergens
             .split(',')
@@ -448,6 +535,10 @@ export default function GeniePage() {
       return;
     }
     const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/signup';
+    const resolvedSignupCoords =
+      authMode === 'signup'
+        ? signupCoords ?? (await geocodeAddress(signupAddress.trim(), signupCity))
+        : null;
     const body =
       authMode === 'login'
         ? { email, password }
@@ -457,6 +548,9 @@ export default function GeniePage() {
             name: signupName || 'Twiggy User',
             city: signupCity,
             address: signupAddress,
+            ...(resolvedSignupCoords
+              ? { lat: resolvedSignupCoords.lat, lng: resolvedSignupCoords.lng }
+              : {}),
             diet: signupDiet,
             allergens: signupAllergens
               .split(',')
@@ -561,7 +655,7 @@ export default function GeniePage() {
             <h1 className="text-base font-semibold tracking-tight text-white">
               Twiggy <span className="text-orange-400">Genie</span>
             </h1>
-            <p className="text-xs text-gray-400">MCP-Powered Ordering • Code Guardrails Active</p>
+            <p className="text-xs text-gray-400">Your smart food ordering assistant</p>
           </div>
         </div>
 
@@ -570,24 +664,11 @@ export default function GeniePage() {
             <button
               type="button"
               onClick={openEditProfile}
-              title="Click to edit profile (address, diet, allergens, budget)"
+              title="View or edit your profile & preferences"
               className="hidden items-center gap-2 rounded-lg border border-[#232a3b] bg-[#161b29] px-3 py-1.5 text-xs transition hover:border-orange-500/60 md:flex"
             >
               <User className="h-3.5 w-3.5 text-orange-400" />
               <span className="font-medium text-white">{user.name}</span>
-              <span className="text-gray-500">•</span>
-              <span className="text-emerald-400 uppercase">{user.diet}</span>
-              <span className="text-gray-500">•</span>
-              <span className="text-gray-300">{user.city}</span>
-              {user.allergens.length > 0 && (
-                <>
-                  <span className="text-gray-500">•</span>
-                  <span className="text-rose-400">No {user.allergens.join(', ')}</span>
-                </>
-              )}
-              <span className="ml-1 rounded bg-[#232a3b] px-1.5 py-0.5 text-[10px] text-gray-300">
-                Edit
-              </span>
             </button>
           )}
 
@@ -642,15 +723,16 @@ export default function GeniePage() {
                 <Bot className="mx-auto mb-3 h-10 w-10 text-orange-400" />
                 <h2 className="text-lg font-semibold text-white">Hi, I&apos;m Genie!</h2>
                 <p className="mt-1 text-sm text-gray-400">
-                  Ask in English or Hinglish. I automatically respect your diet, block allergens in code, and always
-                  preview your cart before ordering.
+                  Ask in English or Hinglish. I respect your diet, filter out your allergens, and always show an order
+                  preview before placing it.
                 </p>
                 <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {starterPrompts.map((prompt) => (
                     <button
                       key={prompt}
+                      disabled={!token}
                       onClick={() => sendMessage({ text: prompt })}
-                      className="rounded-xl border border-[#232a3b] bg-[#181e2c] px-3 py-2.5 text-left text-xs text-gray-300 transition hover:border-orange-500/60 hover:text-white"
+                      className="rounded-xl border border-[#232a3b] bg-[#181e2c] px-3 py-2.5 text-left text-xs text-gray-300 transition hover:border-orange-500/60 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {prompt}
                     </button>
@@ -766,9 +848,10 @@ export default function GeniePage() {
             <div className="mx-auto flex max-w-3xl items-center gap-2">
               <button
                 type="button"
+                disabled={!token}
                 onClick={toggleVoiceInput}
                 title="Voice Input (Speech-to-Text)"
-                className={`rounded-xl border p-2.5 transition ${
+                className={`rounded-xl border p-2.5 transition disabled:cursor-not-allowed disabled:opacity-50 ${
                   isListening
                     ? 'border-rose-500 bg-rose-500/20 text-rose-400'
                     : 'border-[#232a3b] bg-[#161b29] text-gray-300 hover:text-white'
@@ -779,9 +862,14 @@ export default function GeniePage() {
 
               <input
                 value={input}
+                disabled={!token}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Order food in English or Hinglish (e.g. 'spicy veg under 300 in 30 mins')..."
-                className="flex-1 rounded-xl border border-[#232a3b] bg-[#161b29] px-4 py-2.5 text-sm text-white placeholder-gray-500 focus:border-orange-500 focus:outline-none"
+                placeholder={
+                  token
+                    ? "Ask Genie what you'd like to eat (English or Hinglish)..."
+                    : 'Please log in or sign up to start ordering...'
+                }
+                className="flex-1 rounded-xl border border-[#232a3b] bg-[#161b29] px-4 py-2.5 text-sm text-white placeholder-gray-500 focus:border-orange-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
               />
 
               <button
@@ -803,7 +891,7 @@ export default function GeniePage() {
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <ShoppingBag className="h-4 w-4 text-orange-400" />
-                <h2 className="text-sm font-semibold text-white">Live Cart</h2>
+                <h2 className="text-sm font-semibold text-white">Your Cart</h2>
               </div>
               {cart && cart.items.length > 0 && (
                 <button
@@ -816,7 +904,11 @@ export default function GeniePage() {
               )}
             </div>
 
-            {!cart || cart.items.length === 0 ? (
+            {!token ? (
+              <p className="py-4 text-center text-xs text-gray-500">
+                Please log in or sign up to view your cart.
+              </p>
+            ) : !cart || cart.items.length === 0 ? (
               <p className="py-4 text-center text-xs text-gray-500">
                 Your cart is empty. Ask Genie to find a dish!
               </p>
@@ -861,7 +953,7 @@ export default function GeniePage() {
                 {cart.requiresHighValueConfirmation && (
                   <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-300">
                     <ShieldAlert className="h-4 w-4 shrink-0" />
-                    Total exceeds ₹2,000 — requires second confirmation before placing.
+                    Order exceeds ₹2,000 — you&apos;ll be asked to confirm twice before placing.
                   </div>
                 )}
 
@@ -877,10 +969,14 @@ export default function GeniePage() {
           <section className="rounded-2xl border border-[#232a3b] bg-[#131722] p-4">
             <div className="mb-3 flex items-center gap-2">
               <Package className="h-4 w-4 text-emerald-400" />
-              <h2 className="text-sm font-semibold text-white">Live Orders (SSE)</h2>
+              <h2 className="text-sm font-semibold text-white">Live Orders</h2>
             </div>
 
-            {orders.length === 0 ? (
+            {!token ? (
+              <p className="py-4 text-center text-xs text-gray-500">
+                Please log in or sign up to track your orders.
+              </p>
+            ) : orders.length === 0 ? (
               <p className="py-4 text-center text-xs text-gray-500">No orders placed yet.</p>
             ) : (
               <div className="space-y-3">
@@ -903,7 +999,7 @@ export default function GeniePage() {
                               : 'bg-orange-500/20 text-orange-300'
                           }`}
                         >
-                          {ord.status}
+                          {ord.status.replace(/_/g, ' ')}
                         </span>
                       </div>
                       <div className="mt-1 text-gray-400">
@@ -951,7 +1047,9 @@ export default function GeniePage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <form
             onSubmit={handleAuthSubmit}
-            className="w-full max-w-md space-y-3 rounded-2xl border border-[#232a3b] bg-[#131722] p-6"
+            className={`w-full space-y-3 rounded-2xl border border-[#232a3b] bg-[#131722] p-5 ${
+              authMode === 'signup' ? 'max-w-xl' : 'max-w-md'
+            }`}
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold text-white">
@@ -987,41 +1085,52 @@ export default function GeniePage() {
               </button>
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-medium text-gray-300">Email</label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                required
-                className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-gray-300">Password</label>
-              <div className="relative">
+            <div className={authMode === 'signup' ? 'grid grid-cols-1 gap-3 sm:grid-cols-2' : 'space-y-3'}>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-300">Email</label>
                 <input
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="At least 6 characters"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
                   required
-                  className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 pr-10 text-sm text-white"
+                  className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  title={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
               </div>
-            </div>
-
-            {authMode === 'signup' && (
-              <>
+              {authMode === 'signup' && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-300">Full Name</label>
+                  <input
+                    value={signupName}
+                    onChange={(e) => setSignupName(e.target.value)}
+                    placeholder="e.g. Ananya Sharma"
+                    required
+                    className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-300">Password</label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="At least 6 characters"
+                    required
+                    className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 pr-10 text-sm text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    title={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+              {authMode === 'signup' && (
                 <div>
                   <label className="mb-1 block text-xs font-medium text-gray-300">Confirm Password</label>
                   <div className="relative">
@@ -1043,21 +1152,30 @@ export default function GeniePage() {
                     </button>
                   </div>
                 </div>
+              )}
+            </div>
+
+            {authMode === 'signup' && (
+              <>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-gray-300">Full Name</label>
-                  <input
-                    value={signupName}
-                    onChange={(e) => setSignupName(e.target.value)}
-                    placeholder="e.g. Parminder Singh"
-                    required
-                    className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-gray-300">Delivery Address</label>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="block text-xs font-medium text-gray-300">Delivery Address</label>
+                    <button
+                      type="button"
+                      disabled={locating}
+                      onClick={() => detectLiveLocation('signup')}
+                      className="flex items-center gap-1 text-[11px] font-medium text-orange-400 hover:text-orange-300 disabled:opacity-50"
+                    >
+                      <LocateFixed className="h-3 w-3" />
+                      {locating ? 'Locating...' : 'Use Live Location'}
+                    </button>
+                  </div>
                   <input
                     value={signupAddress}
-                    onChange={(e) => setSignupAddress(e.target.value)}
+                    onChange={(e) => {
+                      setSignupAddress(e.target.value);
+                      setSignupCoords(null);
+                    }}
                     placeholder="e.g. 12th Main, Indiranagar"
                     required
                     className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
@@ -1134,7 +1252,7 @@ export default function GeniePage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <form
             onSubmit={handleProfileSave}
-            className="w-full max-w-md space-y-3 rounded-2xl border border-[#232a3b] bg-[#131722] p-6"
+            className="max-h-[90vh] w-full max-w-md space-y-2.5 overflow-y-auto rounded-2xl border border-[#232a3b] bg-[#131722] p-5"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold text-white">Edit Profile & Preferences</h3>
@@ -1158,10 +1276,24 @@ export default function GeniePage() {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-gray-300">Delivery Address</label>
+              <div className="mb-1 flex items-center justify-between">
+                <label className="block text-xs font-medium text-gray-300">Delivery Address</label>
+                <button
+                  type="button"
+                  disabled={locating}
+                  onClick={() => detectLiveLocation('edit')}
+                  className="flex items-center gap-1 text-[11px] font-medium text-orange-400 hover:text-orange-300 disabled:opacity-50"
+                >
+                  <LocateFixed className="h-3 w-3" />
+                  {locating ? 'Locating...' : 'Use Live Location'}
+                </button>
+              </div>
               <input
                 value={editAddress}
-                onChange={(e) => setEditAddress(e.target.value)}
+                onChange={(e) => {
+                  setEditAddress(e.target.value);
+                  setEditCoords(null);
+                }}
                 required
                 className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
               />

@@ -39,6 +39,8 @@ export const SignupRequestSchema = z.object({
   name: z.string().min(1).default('Twiggy User'),
   city: z.string().min(1).default('Bengaluru'),
   address: z.string().min(1).default('MG Road, Central'),
+  lat: z.number().optional(),
+  lng: z.number().optional(),
   diet: DietSchema.default('veg'),
   allergens: z.array(z.string()).default([]),
   defaultBudget: z.number().positive().default(500),
