@@ -24,20 +24,7 @@ function computeCartHash(
   return crypto.createHash('sha256').update(`${restaurantId}#${canonical}`).digest('hex');
 }
 
-export async function previewOrder(db: DbInstance, user: UserProfile) {
-  const cart = await viewCart(db, user);
-  if (!cart.restaurant || cart.items.length === 0) {
-    throw new GuardrailError('EMPTY_CART', 'Your cart is empty. Add items before previewing.');
-  }
-
-  if (!cart.restaurant.isOpen) {
-    throw new GuardrailError(
-      'RESTAURANT_CLOSED',
-      `${cart.restaurant.name} is currently closed and cannot accept orders.`
-    );
-  }
-
-  // Re-verify all items against user diet & allergens
+async function assertCartItemsSafe(db: DbInstance, user: UserProfile) {
   const rows = await db
     .select({ dish: schema.dishes })
     .from(schema.cartItems)
@@ -56,6 +43,25 @@ export async function previewOrder(db: DbInstance, user: UserProfile) {
       );
     }
   }
+}
+
+export async function previewOrder(db: DbInstance, user: UserProfile) {
+  const cart = await viewCart(db, user);
+  if (!cart.restaurant || cart.items.length === 0) {
+    throw new GuardrailError('EMPTY_CART', 'Your cart is empty. Add items before previewing.');
+  }
+
+  if (!cart.restaurant.isOpen) {
+    throw new GuardrailError(
+      'RESTAURANT_CLOSED',
+      `${cart.restaurant.name} is currently closed and cannot accept orders.`
+    );
+  }
+
+  await assertCartItemsSafe(db, user);
+
+  // Re-verify all items against user diet & allergens
+  await assertCartItemsSafe(db, user);
 
   const cartHash = computeCartHash(cart.restaurant.id, cart.items);
   const confirmationId = `conf_${crypto.randomUUID()}`;
@@ -143,6 +149,8 @@ export async function placeOrder(
       `${cart.restaurant.name} is currently closed and cannot accept orders.`
     );
   }
+
+  await assertCartItemsSafe(db, user);
 
   const currentHash = computeCartHash(cart.restaurant.id, cart.items);
   if (currentHash !== conf.cartHash) {
