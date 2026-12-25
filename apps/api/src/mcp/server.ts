@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { DbInstance } from '../db/index.js';
 import type { UserProfile } from '../services/auth.service.js';
 import { getMenu, searchRestaurants } from '../services/catalog.service.js';
-import { addToCart, GuardrailError, viewCart } from '../services/cart.service.js';
+import { addToCart, GuardrailError, setCartItemQuantity, viewCart } from '../services/cart.service.js';
 import { cancelOrder, placeOrder, previewOrder, trackOrder } from '../services/order.service.js';
 
 function toolSuccess(data: unknown) {
@@ -85,14 +85,22 @@ export function createUserMcpServer(db: DbInstance, user: UserProfile): McpServe
   // 3. add_to_cart
   server.tool(
     'add_to_cart',
-    'Add a dish (by dishId, e.g. D0001) to the user cart. Enforces open-restaurant, diet, and allergen guardrails in code. Pass quantity <= 0 to remove.',
+    'Add a dish (by dishId, e.g. D0001) to the user cart or set its exact quantity. Enforces open-restaurant, diet, and allergen guardrails in code. Pass quantity <= 0 to remove.',
     {
       dishId: z.string().min(1).describe('Dish ID (e.g. D0001)'),
-      quantity: z.number().int().default(1).describe('Quantity to add (or <= 0 to remove)'),
+      quantity: z.number().int().default(1).describe('Quantity to add or set (<= 0 removes)'),
+      mode: z
+        .enum(['add', 'set'])
+        .optional()
+        .default('add')
+        .describe('Use "add" to increment existing quantity, or "set" to set exact quantity (e.g. "make it two")'),
     },
     async (args) => {
       try {
-        const cart = await addToCart(db, user, args.dishId, args.quantity);
+        const cart =
+          args.mode === 'set'
+            ? await setCartItemQuantity(db, user, args.dishId, args.quantity)
+            : await addToCart(db, user, args.dishId, args.quantity);
         return toolSuccess({ cart });
       } catch (err) {
         return toolError(err);

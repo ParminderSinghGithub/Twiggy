@@ -35,6 +35,7 @@ export async function POST(req: Request) {
     messages: convertToModelMessages(messages),
     tools: mcp.tools,
     stopWhen: stepCountIs(8),
+    maxRetries: 2,
     onFinish: async () => {
       await mcp.close();
     },

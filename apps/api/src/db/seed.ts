@@ -45,7 +45,30 @@ function resolveDatasetDir(): string {
   throw new Error('Could not locate data/twiggy_genie_v1/restaurants.json');
 }
 
+async function ensureDemoUser(db: DbInstance) {
+  const demoCentroid = CITY_CENTROIDS.Bengaluru;
+  const passwordHash = await bcrypt.hash('password123', 10);
+  await db
+    .insert(schema.users)
+    .values({
+      id: 'user_demo',
+      email: 'demo@twiggy.in',
+      passwordHash,
+      name: 'Aarav Demo',
+      city: 'Bengaluru',
+      address: '100 Feet Road, Indiranagar, Bengaluru',
+      lat: demoCentroid.lat,
+      lng: demoCentroid.lng,
+      diet: 'veg',
+      allergens: ['peanut'],
+      defaultBudget: 500,
+      isEvalUser: false,
+    })
+    .onConflictDoNothing();
+}
+
 export async function seedDatabase(db: DbInstance, force = false): Promise<{ restaurants: number; dishes: number }> {
+  await ensureDemoUser(db);
   const [{ value: existingCount }] = await db.select({ value: count() }).from(schema.restaurants);
   if (existingCount >= 120 && !force) {
     return { restaurants: existingCount, dishes: 3000 };
@@ -101,27 +124,6 @@ export async function seedDatabase(db: DbInstance, force = false): Promise<{ res
     }));
     await db.insert(schema.dishes).values(chunk).onConflictDoNothing();
   }
-
-  // Seed default demo user
-  const demoCentroid = CITY_CENTROIDS.Bengaluru;
-  const passwordHash = await bcrypt.hash('password123', 10);
-  await db
-    .insert(schema.users)
-    .values({
-      id: 'user_demo',
-      email: 'demo@twiggy.in',
-      passwordHash,
-      name: 'Aarav Demo',
-      city: 'Bengaluru',
-      address: '100 Feet Road, Indiranagar, Bengaluru',
-      lat: demoCentroid.lat,
-      lng: demoCentroid.lng,
-      diet: 'veg',
-      allergens: ['peanut'],
-      defaultBudget: 500,
-      isEvalUser: false,
-    })
-    .onConflictDoNothing();
 
   return { restaurants: restRows.length, dishes: rawDishes.length };
 }

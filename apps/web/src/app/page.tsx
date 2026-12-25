@@ -75,12 +75,14 @@ export default function GeniePage() {
   const [orders, setOrders] = useState<OrderState[]>([]);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
-  const [email, setEmail] = useState('demo@twiggy.in');
-  const [password, setPassword] = useState('password123');
-  const [signupName, setSignupName] = useState('Parminder');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [signupName, setSignupName] = useState('');
   const [signupCity, setSignupCity] = useState('Bengaluru');
+  const [signupAddress, setSignupAddress] = useState('');
   const [signupDiet, setSignupDiet] = useState<'veg' | 'jain' | 'eggetarian' | 'nonveg'>('veg');
-  const [signupAllergens, setSignupAllergens] = useState('peanut');
+  const [signupAllergens, setSignupAllergens] = useState('');
+  const [signupBudget, setSignupBudget] = useState('500');
   const [authError, setAuthError] = useState('');
 
   // Voice ordering state (Bonus)
@@ -89,17 +91,30 @@ export default function GeniePage() {
   const [ttsEnabled, setTtsEnabled] = useState(false);
   const [expandedTools, setExpandedTools] = useState<Record<string, boolean>>({});
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const tokenRef = useRef<string>('');
+  tokenRef.current = token;
+  const ttsEnabledRef = useRef<boolean>(false);
+  ttsEnabledRef.current = ttsEnabled;
 
   const transport = useMemo(
     () =>
       new DefaultChatTransport({
         api: '/api/chat',
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        fetch: async (url, init) => {
+          const activeToken =
+            tokenRef.current ||
+            (typeof window !== 'undefined' ? localStorage.getItem('twiggy_token') || '' : '');
+          const headers = new Headers(init?.headers);
+          if (activeToken) {
+            headers.set('Authorization', `Bearer ${activeToken}`);
+          }
+          return fetch(url, { ...init, headers });
+        },
       }),
-    [token]
+    []
   );
 
-  const { messages, sendMessage, status } = useChat({
+  const { messages, setMessages, sendMessage, status } = useChat({
     transport,
     onFinish: ({ message }) => {
       refreshCartAndOrders();
@@ -107,10 +122,17 @@ export default function GeniePage() {
         .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
         .map((p) => p.text)
         .join(' ');
-      if (ttsEnabled && typeof window !== 'undefined' && 'speechSynthesis' in window && textContent) {
+      if (
+        ttsEnabledRef.current &&
+        typeof window !== 'undefined' &&
+        'speechSynthesis' in window &&
+        textContent
+      ) {
         window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(textContent.slice(0, 300));
-        utter.lang = 'en-IN';
+        const utter = new SpeechSynthesisUtterance(textContent.slice(0, 350));
+        const voices = window.speechSynthesis.getVoices();
+        const preferred = voices.find((v) => v.lang.startsWith('en-IN') || v.lang.startsWith('en'));
+        if (preferred) utter.voice = preferred;
         window.speechSynthesis.speak(utter);
       }
     },
@@ -125,7 +147,11 @@ export default function GeniePage() {
     setInput('');
   }
 
-  async function refreshCartAndOrders(activeToken = token) {
+  async function refreshCartAndOrders(explicitToken?: string) {
+    const activeToken =
+      explicitToken ||
+      tokenRef.current ||
+      (typeof window !== 'undefined' ? localStorage.getItem('twiggy_token') || '' : '');
     if (!activeToken) return;
     const headers = { Authorization: `Bearer ${activeToken}` };
     const [cartRes, ordersRes] = await Promise.all([
@@ -142,7 +168,7 @@ export default function GeniePage() {
     }
   }
 
-  // Auto-login demo user on first load if no saved token
+  // Check saved session on first load; otherwise prompt login/signup
   useEffect(() => {
     const saved = localStorage.getItem('twiggy_token');
     if (saved) {
@@ -154,16 +180,33 @@ export default function GeniePage() {
             setUser(data.user);
             refreshCartAndOrders(saved);
           } else {
-            loginDemo();
+            localStorage.removeItem('twiggy_token');
+            setShowAuthModal(true);
           }
         })
-        .catch(() => loginDemo());
+        .catch(() => setShowAuthModal(true));
     } else {
-      loginDemo();
+      setShowAuthModal(true);
     }
   }, []);
 
+  function applyAuthenticatedSession(nextToken: string, nextUser: UserProfile) {
+    localStorage.setItem('twiggy_token', nextToken);
+    tokenRef.current = nextToken;
+    setToken(nextToken);
+    setUser(nextUser);
+    setMessages([]);
+    setCart(null);
+    setOrders([]);
+    setShowAuthModal(false);
+    setEmail('');
+    setPassword('');
+    setAuthError('');
+    refreshCartAndOrders(nextToken);
+  }
+
   async function loginDemo() {
+    setAuthError('');
     try {
       const res = await fetch(`${API_URL}/api/auth/login`, {
         method: 'POST',
@@ -172,13 +215,12 @@ export default function GeniePage() {
       });
       if (res.ok) {
         const data = await res.json();
-        localStorage.setItem('twiggy_token', data.token);
-        setToken(data.token);
-        setUser(data.user);
-        refreshCartAndOrders(data.token);
+        applyAuthenticatedSession(data.token, data.user);
+      } else {
+        setAuthError('Demo user unavailable. Please sign up.');
       }
     } catch {
-      // API may still be starting
+      setAuthError('Could not reach API server.');
     }
   }
 
@@ -209,12 +251,37 @@ export default function GeniePage() {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  // Refresh cart whenever tool invocations complete mid-stream
+  // Sync cart & orders immediately from tool outputs mid-stream and on stream completion
   useEffect(() => {
-    if (token && messages.length > 0) {
-      refreshCartAndOrders();
+    const lastMsg = messages[messages.length - 1];
+    if (lastMsg?.parts) {
+      for (const part of lastMsg.parts) {
+        const p = part as unknown as {
+          type: string;
+          state?: string;
+          output?: { cart?: CartState; order?: OrderState };
+        };
+        if (p.state === 'output-available' && p.output) {
+          if (p.output.cart) {
+            setCart(p.output.cart);
+          }
+          if (p.type === 'tool-place_order' && p.output.order) {
+            setCart(null);
+            setOrders((prev) => {
+              const exists = prev.some((o) => o.orderId === p.output!.order!.orderId);
+              return exists ? prev : [p.output!.order!, ...prev];
+            });
+          }
+        }
+      }
     }
-  }, [messages.length]);
+  }, [messages]);
+
+  useEffect(() => {
+    if (token && status === 'ready') {
+      refreshCartAndOrders(token);
+    }
+  }, [status, token]);
 
   async function handleAuthSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -226,13 +293,15 @@ export default function GeniePage() {
         : {
             email,
             password,
-            name: signupName,
+            name: signupName || 'Twiggy User',
             city: signupCity,
+            address: signupAddress,
             diet: signupDiet,
             allergens: signupAllergens
               .split(',')
               .map((s) => s.trim())
               .filter(Boolean),
+            defaultBudget: Number(signupBudget) || 500,
           };
     const res = await fetch(`${API_URL}${endpoint}`, {
       method: 'POST',
@@ -244,11 +313,7 @@ export default function GeniePage() {
       setAuthError(data.message || 'Authentication failed');
       return;
     }
-    localStorage.setItem('twiggy_token', data.token);
-    setToken(data.token);
-    setUser(data.user);
-    setShowAuthModal(false);
-    refreshCartAndOrders(data.token);
+    applyAuthenticatedSession(data.token, data.user);
   }
 
   async function updateCartQty(dishId: string, quantity: number) {
@@ -734,7 +799,15 @@ export default function GeniePage() {
                 <input
                   value={signupName}
                   onChange={(e) => setSignupName(e.target.value)}
-                  placeholder="Name"
+                  placeholder="Full Name"
+                  required
+                  className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+                />
+                <input
+                  value={signupAddress}
+                  onChange={(e) => setSignupAddress(e.target.value)}
+                  placeholder="Delivery Address (e.g. 12th Main, Indiranagar)"
+                  required
                   className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
                 />
                 <div className="grid grid-cols-2 gap-2">
@@ -760,12 +833,22 @@ export default function GeniePage() {
                     <option value="nonveg">Non-Veg</option>
                   </select>
                 </div>
-                <input
-                  value={signupAllergens}
-                  onChange={(e) => setSignupAllergens(e.target.value)}
-                  placeholder="Allergens (comma-separated, e.g. peanut, dairy)"
-                  className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
-                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    value={signupAllergens}
+                    onChange={(e) => setSignupAllergens(e.target.value)}
+                    placeholder="Allergens (e.g. peanut, dairy)"
+                    className="rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+                  />
+                  <input
+                    type="number"
+                    min={50}
+                    value={signupBudget}
+                    onChange={(e) => setSignupBudget(e.target.value)}
+                    placeholder="Default Budget (₹)"
+                    className="rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+                  />
+                </div>
               </>
             )}
 
@@ -776,6 +859,14 @@ export default function GeniePage() {
               className="w-full rounded-lg bg-orange-500 py-2 text-sm font-medium text-white hover:bg-orange-600"
             >
               {authMode === 'login' ? 'Log In' : 'Create Account'}
+            </button>
+
+            <button
+              type="button"
+              onClick={loginDemo}
+              className="w-full rounded-lg border border-[#2a3347] bg-[#181e2c] py-2 text-xs font-medium text-gray-300 hover:border-orange-500/50 hover:text-white"
+            >
+              Try Demo Account (Aarav • Veg • No Peanut)
             </button>
           </form>
         </div>
