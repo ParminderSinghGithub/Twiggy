@@ -1,11 +1,10 @@
 {
   "$schema": "https://railway.com/railway.schema.json",
   "build": {
-    "builder": "NIXPACKS",
-    "buildCommand": "npm install && npm run build --workspace=packages/shared && npm run build --workspace=apps/api"
+    "buildCommand": "npm install && npm run build:api"
   },
   "deploy": {
-    "startCommand": "npm run start --workspace=apps/api",
+    "startCommand": "npm run start",
     "healthcheckPath": "/health",
     "restartPolicyType": "ON_FAILURE"
   }
