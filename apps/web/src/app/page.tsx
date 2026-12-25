@@ -33,7 +33,15 @@ import {
   XCircle,
 } from 'lucide-react';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+function normalizeApiUrl(raw?: string): string {
+  const trimmed = (raw || 'http://localhost:4000').trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return trimmed;
+}
+
+const API_URL = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL);
 
 interface UserProfile {
   id: string;
@@ -393,7 +401,12 @@ export default function GeniePage() {
         body: JSON.stringify({ email: 'demo@twiggy.in', password: 'password123' }),
       });
       if (res.ok) {
-        const data = await res.json();
+        const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      setAuthError(`API returned non-JSON (${res.status}). Check NEXT_PUBLIC_API_URL.`);
+      return;
+    }
+    const data = await res.json();
         applyAuthenticatedSession(data.token, data.user);
       } else {
         setAuthError('Demo user unavailable. Please sign up.');
@@ -626,7 +639,12 @@ export default function GeniePage() {
           defaultBudget: Number(editBudget) || 500,
         }),
       });
-      const data = await res.json();
+      const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      setAuthError(`API returned non-JSON (${res.status}). Check NEXT_PUBLIC_API_URL.`);
+      return;
+    }
+    const data = await res.json();
       if (!res.ok) {
         setProfileError(data.message || 'Failed to update profile');
         return;
@@ -700,6 +718,11 @@ export default function GeniePage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      setAuthError(`API returned non-JSON (${res.status}). Check NEXT_PUBLIC_API_URL.`);
+      return;
+    }
     const data = await res.json();
     if (!res.ok) {
       setAuthError(data.message || 'Authentication failed');
@@ -719,7 +742,12 @@ export default function GeniePage() {
       body: JSON.stringify({ quantity }),
     });
     if (res.ok) {
-      const data = await res.json();
+      const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      setAuthError(`API returned non-JSON (${res.status}). Check NEXT_PUBLIC_API_URL.`);
+      return;
+    }
+    const data = await res.json();
       setCart(data.cart);
     }
   }
@@ -731,7 +759,12 @@ export default function GeniePage() {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (res.ok) {
-      const data = await res.json();
+      const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      setAuthError(`API returned non-JSON (${res.status}). Check NEXT_PUBLIC_API_URL.`);
+      return;
+    }
+    const data = await res.json();
       setCart(data.cart);
     }
   }

@@ -20,8 +20,12 @@ export async function POST(req: Request) {
   }
 
   const { messages } = await req.json();
-  const apiBaseUrl =
+  const rawApiUrl =
     process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+  const trimmedApiUrl = rawApiUrl.trim().replace(/\/+$/, '');
+  const apiBaseUrl = /^https?:\/\//i.test(trimmedApiUrl)
+    ? trimmedApiUrl
+    : `https://${trimmedApiUrl}`;
   const modelName = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 
   const [ctx, mcp] = await Promise.all([
