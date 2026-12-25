@@ -63,6 +63,31 @@ Returns `{"token": "...", "user": {...}}`. Pass `Authorization: Bearer <token>` 
 
 ## Verification & Evals
 
+### Test Logins
+- **Demo Account (Pre-seeded)**: `demo@twiggy.in` / `password123` (`Aarav Demo`, `Bengaluru`, `veg`, allergen: `peanut`, budget: `₹500`)
+- **Sign Up**: Create any new user directly in the web UI with custom delivery address, city, diet (`veg`, `jain`, `eggetarian`, `nonveg`), allergens, and default budget.
+- **Automated Eval Token**: Use `POST /api/eval/token` (see above) to generate an isolated Bearer token.
+
+### Feature Status
+
+| Requirement | Status | Implementation |
+| :--- | :--- | :--- |
+| **M1** Auth, Profile & Per-User Isolation | Done | JWT auth (`/api/auth/*`), `PATCH /api/profile`, isolated carts/orders |
+| **M2** Commerce API & Order Simulator | Done | Filters, Haversine ETA, closed-restaurant block, 8s lifecycle simulator |
+| **M3** Remote Streamable HTTP `/mcp` | Done | 8 typed tools, Bearer auth, single-use `confirmationId` |
+| **M4** Genie Agent | Done | Multi-turn edits (`mode: "set"`), 1 clarifying question, preview gate |
+| **M5** Guardrails in Code | Done | Diet, allergen, `> ₹2,000` double-confirm, prompt-injection sanitization |
+| **M6** End-to-End Evals | Done | `evals/run_evals.ts` — 25/25 (100%), 0 violations |
+| **G1** Streaming Tool-Call Trace | Done | Human-readable tool pills with expandable JSON details |
+| **G2** Order Preference Memory | Done | City-scoped repeat suggestions + cross-city order history |
+| **G3** Live Order Tracking (SSE) | Done | Real-time order updates pushed via `/api/orders/stream/sse` |
+| **Bonus** Hinglish, Weather/Time, Voice | Done | Per-turn English/Hinglish matching, weather/time hints, Web Speech API |
+
+### AI Usage Log
+- **Development Assistant**: Built with Google Antigravity for scaffolding the TypeScript monorepo, Drizzle schema, MCP server, Next.js UI, and Vitest integration suite.
+- **Runtime LLM**: `gemini-2.5-flash` via Vercel AI SDK (`@ai-sdk/google@^2.0.116`) driving Genie over Twiggy's `/mcp` Streamable HTTP endpoint.
+- **Key Debugging Insight**: Initial M6 evals failed (`1/25`, `tools=0`) because `@ai-sdk/google@1.2.x` did not round-trip Gemini's `thought_signature` in multi-step `functionCall` parts; upgrading to AI SDK v5 resolved this to `25/25 (100.0%)`.
+
 ### Integration Tests (API, Guardrails, Simulator, `/mcp`)
 ```bash
 npm test

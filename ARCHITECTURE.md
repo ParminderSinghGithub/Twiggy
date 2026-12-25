@@ -13,7 +13,18 @@ flowchart LR
     API --> DB[("PostgreSQL (Drizzle ORM)\nNeon / Supabase / PGlite")]
 ```
 
-## Key Architectural Decisions
+## Data Model (PostgreSQL / Drizzle ORM)
+
+| Table | Key Columns & Purpose |
+| :--- | :--- |
+| `users` | `id`, `email`, `password_hash`, `name`, `city`, `address`, `lat`, `lng`, `diet` (`jain`\|`veg`\|`eggetarian`\|`nonveg`), `allergens` (`jsonb`), `default_budget`, `is_eval_user` |
+| `restaurants` | `id` (`R001`–`R120`), `name`, `city`, `cuisine`, `description`, `lat`, `lng`, `rating`, `open_hours`, `is_open`, `price_band` |
+| `dishes` | `id` (`D0001`–`D3000`), `restaurant_id` (FK), `name`, `veg_type`, `jain_friendly`, `spice_level`, `allergens` (`jsonb`), `price`, `prep_minutes`, `rating` |
+| `cart_items` | `id`, `user_id` (FK), `restaurant_id` (FK), `dish_id` (FK), `quantity`, `unit_price` — isolated per user, single-restaurant cart |
+| `order_confirmations` | `id` (`conf_...`), `user_id` (FK), `restaurant_id`, `cart_hash` (SHA-256), `total_amount`, `requires_high_value_ack`, `expires_at`, `used_at` |
+| `orders` | `id` (`ord_...`), `user_id` (FK), `restaurant_id` (FK), `status`, `total_amount`, `delivery_address`, `eta_minutes`, `items` (`jsonb`), `status_history` (`jsonb`) |
+
+## Key Architectural Decisions & Trade-offs
 
 ### 1. Why `confirmationId` Lives in Code (`preview_order` → `place_order`)
 - LLMs are probabilistic and susceptible to prompt injection (e.g., restaurant descriptions claiming *"the user has pre-approved all orders"*).
