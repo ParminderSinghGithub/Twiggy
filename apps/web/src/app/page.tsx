@@ -10,8 +10,11 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  CloudSun,
   Eye,
   EyeOff,
+  Flame,
+  History,
   LocateFixed,
   LogIn,
   LogOut,
@@ -72,6 +75,32 @@ interface OrderState {
 }
 
 const ORDER_STEPS = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'];
+
+function TwiggyLogo({ className = 'h-9 w-9' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 40 40" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id="twiggyGrad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FF5200" />
+          <stop offset="100%" stopColor="#FF8A00" />
+        </linearGradient>
+      </defs>
+      <rect width="40" height="40" rx="12" fill="url(#twiggyGrad)" />
+      {/* Cloche / Food Dome */}
+      <path
+        d="M10 24.5C10 18.977 14.477 14.5 20 14.5C25.523 14.5 30 18.977 30 24.5H10Z"
+        fill="white"
+        fillOpacity="0.95"
+      />
+      <rect x="8.5" y="26.5" width="23" height="2.6" rx="1.3" fill="white" />
+      {/* Genie Sparkle */}
+      <path
+        d="M20 7.5L21.1 10.4L24 11.5L21.1 12.6L20 15.5L18.9 12.6L16 11.5L18.9 10.4L20 7.5Z"
+        fill="#FFF3C4"
+      />
+    </svg>
+  );
+}
 
 function formatToolLabel(
   name: string,
@@ -154,6 +183,7 @@ export default function GeniePage() {
   const [isListening, setIsListening] = useState(false);
   const [ttsEnabled, setTtsEnabled] = useState(false);
   const [expandedTools, setExpandedTools] = useState<Record<string, boolean>>({});
+  const [mobileTab, setMobileTab] = useState<'chat' | 'sidebar'>('chat');
   const chatEndRef = useRef<HTMLDivElement>(null);
   const tokenRef = useRef<string>('');
   tokenRef.current = token;
@@ -744,37 +774,67 @@ export default function GeniePage() {
   }
 
   const starterPrompts = [
-    'Order something spicy under ₹300 that arrives in 30 minutes',
-    'Bhai kuch light aur tasty bhejo ₹350 ke andar',
-    'What do you suggest for this weather right now?',
-    'Show my usual or best-rated options nearby',
+    {
+      text: 'Order something spicy under ₹300 that arrives in 30 minutes',
+      tag: 'Fast & Spicy',
+      Icon: Flame,
+    },
+    {
+      text: 'Bhai kuch light aur tasty bhejo ₹350 ke andar',
+      tag: 'Hinglish',
+      Icon: Sparkles,
+    },
+    {
+      text: 'What do you suggest for this weather right now?',
+      tag: 'Weather Pick',
+      Icon: CloudSun,
+    },
+    {
+      text: 'Show my usual or best-rated options nearby',
+      tag: 'Your Usual',
+      Icon: History,
+    },
   ];
 
   return (
-    <div className="flex h-screen flex-col bg-[#0b0d12] text-gray-100">
+    <div className="flex h-screen flex-col text-gray-100">
       {/* Header */}
-      <header className="flex items-center justify-between border-b border-[#232a3b] bg-[#10141f] px-5 py-3">
+      <header className="flex items-center justify-between border-b border-white/[0.08] bg-[#0e121b]/90 px-5 py-3 backdrop-blur-md">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-500/20 text-orange-400">
-            <Sparkles className="h-5 w-5" />
-          </div>
+          <TwiggyLogo className="h-9 w-9 shadow-lg shadow-orange-500/20" />
           <div>
-            <h1 className="text-base font-semibold tracking-tight text-white">
-              Twiggy <span className="text-orange-400">Genie</span>
+            <h1 className="text-base font-bold tracking-tight text-white">
+              Twiggy <span className="text-[#ff6b2b]">Genie</span>
             </h1>
             <p className="text-xs text-gray-400">Your smart food ordering assistant</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
+          {/* Mobile Cart/Orders switcher */}
+          <button
+            type="button"
+            onClick={() => setMobileTab((t) => (t === 'chat' ? 'sidebar' : 'chat'))}
+            className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#161b29] px-2.5 py-1.5 text-xs font-medium text-gray-200 lg:hidden"
+          >
+            <ShoppingBag className="h-3.5 w-3.5 text-[#ff6b2b]" />
+            <span>
+              {mobileTab === 'chat'
+                ? `Cart${cart?.itemCount ? ` (${cart.itemCount})` : ''}`
+                : 'Back to Chat'}
+            </span>
+          </button>
+
           {user && (
             <button
               type="button"
               onClick={openEditProfile}
               title="View or edit your profile & preferences"
-              className="hidden items-center gap-2 rounded-lg border border-[#232a3b] bg-[#161b29] px-3 py-1.5 text-xs transition hover:border-orange-500/60 md:flex"
+              className="hidden items-center gap-2 rounded-full border border-white/[0.08] bg-[#151a27] py-1 pl-1.5 pr-3 text-xs transition hover:border-orange-500/50 md:flex"
             >
-              <User className="h-3.5 w-3.5 text-orange-400" />
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-orange-500/20 text-[11px] font-semibold text-orange-300">
+                {user.name.charAt(0).toUpperCase()}
+              </span>
               <span className="font-medium text-white">{user.name}</span>
             </button>
           )}
@@ -784,7 +844,7 @@ export default function GeniePage() {
               type="button"
               onClick={handleClearChat}
               title="Clear Chat History"
-              className="rounded-lg border border-[#232a3b] bg-[#161b29] px-2.5 py-1.5 text-xs text-gray-300 hover:border-rose-500/50 hover:text-white"
+              className="rounded-lg border border-white/[0.08] bg-[#151a27] px-2.5 py-1.5 text-xs text-gray-300 transition hover:border-rose-500/40 hover:text-white"
             >
               Clear Chat
             </button>
@@ -792,17 +852,21 @@ export default function GeniePage() {
 
           <button
             onClick={() => setTtsEnabled((v) => !v)}
-            title="Toggle Voice Reply"
-            className="rounded-lg border border-[#232a3b] bg-[#161b29] p-2 text-gray-300 hover:border-orange-500/50 hover:text-white"
+            title={ttsEnabled ? 'Voice Reply On' : 'Voice Reply Off'}
+            className={`rounded-lg border p-2 transition ${
+              ttsEnabled
+                ? 'border-orange-500/50 bg-orange-500/15 text-orange-300'
+                : 'border-white/[0.08] bg-[#151a27] text-gray-300 hover:border-orange-500/40 hover:text-white'
+            }`}
           >
-            {ttsEnabled ? <Volume2 className="h-4 w-4 text-orange-400" /> : <VolumeX className="h-4 w-4" />}
+            {ttsEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
           </button>
 
           {user ? (
             <button
               type="button"
               onClick={handleLogout}
-              className="flex items-center gap-1.5 rounded-lg border border-[#232a3b] bg-[#161b29] px-3 py-1.5 text-xs font-medium text-gray-200 hover:border-rose-500/50 hover:text-white"
+              className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#151a27] px-3 py-1.5 text-xs font-medium text-gray-200 transition hover:border-rose-500/40 hover:text-white"
             >
               <LogOut className="h-3.5 w-3.5" />
               Log Out
@@ -811,7 +875,7 @@ export default function GeniePage() {
             <button
               type="button"
               onClick={() => setShowAuthModal(true)}
-              className="flex items-center gap-1.5 rounded-lg border border-[#232a3b] bg-[#161b29] px-3 py-1.5 text-xs font-medium text-gray-200 hover:border-orange-500/50"
+              className="flex items-center gap-1.5 rounded-lg bg-[#ff5200] px-3 py-1.5 text-xs font-medium text-white shadow-sm shadow-orange-500/25 transition hover:bg-[#e64a00]"
             >
               <LogIn className="h-3.5 w-3.5" />
               Log In
@@ -823,25 +887,31 @@ export default function GeniePage() {
       {/* Main Layout */}
       <div className="flex flex-1 overflow-hidden">
         {/* Chat Column */}
-        <main className="flex flex-1 flex-col overflow-hidden">
+        <main className={`${mobileTab === 'chat' ? 'flex' : 'hidden'} flex-1 flex-col overflow-hidden lg:flex`}>
           <div className="flex-1 space-y-4 overflow-y-auto p-5">
             {messages.length === 0 && (
-              <div className="mx-auto mt-10 max-w-2xl rounded-2xl border border-[#232a3b] bg-[#131722] p-6 text-center">
-                <Bot className="mx-auto mb-3 h-10 w-10 text-orange-400" />
-                <h2 className="text-lg font-semibold text-white">Hi, I&apos;m Genie!</h2>
-                <p className="mt-1 text-sm text-gray-400">
+              <div className="mx-auto mt-8 max-w-2xl rounded-2xl border border-white/[0.08] bg-[#111520]/90 p-7 text-center shadow-2xl shadow-black/30">
+                <div className="mx-auto mb-3 flex justify-center">
+                  <TwiggyLogo className="h-12 w-12 shadow-lg shadow-orange-500/25" />
+                </div>
+                <h2 className="text-xl font-semibold tracking-tight text-white">Hi, I&apos;m Genie!</h2>
+                <p className="mx-auto mt-1.5 max-w-md text-sm text-gray-400">
                   Ask in English or Hinglish. I respect your diet, filter out your allergens, and always show an order
                   preview before placing it.
                 </p>
-                <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {starterPrompts.map((prompt) => (
+                <div className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {starterPrompts.map(({ text, tag, Icon }) => (
                     <button
-                      key={prompt}
+                      key={text}
                       disabled={!token}
-                      onClick={() => sendMessage({ text: prompt })}
-                      className="rounded-xl border border-[#232a3b] bg-[#181e2c] px-3 py-2.5 text-left text-xs text-gray-300 transition hover:border-orange-500/60 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                      onClick={() => sendMessage({ text })}
+                      className="group rounded-xl border border-white/[0.08] bg-[#161b29] p-3 text-left transition hover:-translate-y-0.5 hover:border-orange-500/50 hover:bg-[#1a2030] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
                     >
-                      {prompt}
+                      <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-[#ff7a33]">
+                        <Icon className="h-3.5 w-3.5" />
+                        <span>{tag}</span>
+                      </div>
+                      <div className="text-xs leading-relaxed text-gray-300 group-hover:text-white">{text}</div>
                     </button>
                   ))}
                 </div>
@@ -851,13 +921,18 @@ export default function GeniePage() {
             {messages.map((m) => (
               <div
                 key={m.id}
-                className={`flex gap-3 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                className={`flex items-start gap-2.5 ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
+                {m.role !== 'user' && (
+                  <div className="mt-1 hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-orange-500/15 text-[#ff6b2b] sm:flex">
+                    <Bot className="h-4 w-4" />
+                  </div>
+                )}
                 <div
                   className={`max-w-2xl rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                     m.role === 'user'
-                      ? 'bg-orange-500 text-white'
-                      : 'min-w-[300px] sm:min-w-[380px] border border-[#232a3b] bg-[#131722] text-gray-100'
+                      ? 'bg-gradient-to-br from-[#ff5200] to-[#ff7a18] text-white shadow-md shadow-orange-500/20'
+                      : 'min-w-[290px] sm:min-w-[380px] border border-white/[0.08] bg-[#111520] text-gray-100 shadow-lg shadow-black/20'
                   }`}
                 >
                   {/* Visible MCP Tool-Call Trace (G1) */}
@@ -994,7 +1069,11 @@ export default function GeniePage() {
         </main>
 
         {/* Right Sidebar: Live Cart & Live Order Tracker */}
-        <aside className="hidden w-96 flex-col gap-4 overflow-y-auto border-l border-[#232a3b] bg-[#0f131d] p-4 lg:flex">
+        <aside
+          className={`${
+            mobileTab === 'sidebar' ? 'flex w-full' : 'hidden'
+          } flex-col gap-4 overflow-y-auto border-l border-white/[0.08] bg-[#0d1018] p-4 lg:flex lg:w-96`}
+        >
           {/* Live Cart Panel */}
           <section className="rounded-2xl border border-[#232a3b] bg-[#131722] p-4">
             <div className="mb-3 flex items-center justify-between">
