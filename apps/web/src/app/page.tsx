@@ -160,6 +160,84 @@ export default function GeniePage() {
   const ttsEnabledRef = useRef<boolean>(false);
   ttsEnabledRef.current = ttsEnabled;
 
+  useEffect(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.getVoices();
+      window.speechSynthesis.onvoiceschanged = () => {
+        window.speechSynthesis.getVoices();
+      };
+    }
+  }, []);
+
+  function speakNaturalReply(rawText: string) {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+
+    const isHinglish =
+      /\b(aap|aapka|aapke|bhai|kya|hai|hain|karo|kardo|chahiye|ke andar|bhejo|mera|meri|mein|batao|aur|nahi|haan)\b/i.test(
+        rawText
+      );
+
+    // Turn structured order previews/confirmations into natural spoken summaries
+    const restMatch = rawText.match(/Restaurant:\*?\*?\s*([^\n]+)/i);
+    const totalMatch = rawText.match(/(?:Total(?:\s*Amount)?):\*?\*?\s*₹?\s*(\d+)/i);
+    const etaMatch = rawText.match(/(?:Estimated Delivery Time|Delivery ETA|ETA):\*?\*?\s*~?(\d+)\s*min/i);
+
+    let spokenText = rawText;
+    if (/Order ID:/i.test(rawText) && restMatch) {
+      const rest = restMatch[1].replace(/[*_`]/g, '').trim();
+      const total = totalMatch ? `${totalMatch[1]} rupees` : '';
+      const eta = etaMatch ? `${etaMatch[1]} minutes` : '';
+      spokenText = isHinglish
+        ? `${rest} se aapka${total ? ` ${total} ka` : ''} order place ho gaya hai${eta ? `, lagbhag ${eta} mein pahunch jayega` : ''}.`
+        : `Your order from ${rest}${total ? ` for ${total}` : ''} has been placed${eta ? ` and will arrive in about ${eta}` : ''}.`;
+    } else if (/(?:Order Summary|Order Preview|Updated Order Summary):/i.test(rawText) && restMatch) {
+      const rest = restMatch[1].replace(/[*_`]/g, '').trim();
+      const total = totalMatch ? `${totalMatch[1]} rupees` : '';
+      const eta = etaMatch ? `${etaMatch[1]} minutes` : '';
+      spokenText = isHinglish
+        ? `${rest} se${total ? ` ${total} ka` : ''} order preview ready hai${eta ? `, ETA ${eta} hai` : ''}. Kya main order confirm kar doon?`
+        : `Your order preview from ${rest}${total ? ` for ${total}` : ''} is ready${eta ? `, arriving in about ${eta}` : ''}. Should I place it?`;
+    }
+
+    const cleaned = spokenText
+      .replace(/[*_`#>]/g, '')
+      .replace(/₹\s*(\d+)/g, '$1 rupees')
+      .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 420);
+    if (!cleaned) return;
+
+    const voices = window.speechSynthesis.getVoices();
+    const scoreVoice = (v: SpeechSynthesisVoice): number => {
+      let s = 0;
+      const name = v.name.toLowerCase();
+      const lang = v.lang.toLowerCase();
+      if (name.includes('natural') || name.includes('online') || name.includes('neural')) s += 50;
+      if (name.includes('google')) s += 40;
+      if (isHinglish && lang.startsWith('hi-in')) s += 35;
+      if (lang.startsWith('en-in')) s += 30;
+      else if (lang.startsWith('hi-in')) s += 20;
+      else if (lang.startsWith('en')) s += 10;
+      if (name.includes('neerja') || name.includes('prabhat') || name.includes('swara')) s += 15;
+      return s;
+    };
+
+    const bestVoice = [...voices].sort((a, b) => scoreVoice(b) - scoreVoice(a))[0];
+
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(cleaned);
+    if (bestVoice) {
+      utter.voice = bestVoice;
+      utter.lang = bestVoice.lang;
+    } else {
+      utter.lang = isHinglish ? 'hi-IN' : 'en-IN';
+    }
+    utter.rate = 1.04;
+    utter.pitch = 1.0;
+    window.speechSynthesis.speak(utter);
+  }
+
   const transport = useMemo(
     () =>
       new DefaultChatTransport({
@@ -186,18 +264,8 @@ export default function GeniePage() {
         .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
         .map((p) => p.text)
         .join(' ');
-      if (
-        ttsEnabledRef.current &&
-        typeof window !== 'undefined' &&
-        'speechSynthesis' in window &&
-        textContent
-      ) {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(textContent.slice(0, 350));
-        const voices = window.speechSynthesis.getVoices();
-        const preferred = voices.find((v) => v.lang.startsWith('en-IN') || v.lang.startsWith('en'));
-        if (preferred) utter.voice = preferred;
-        window.speechSynthesis.speak(utter);
+      if (ttsEnabledRef.current && textContent) {
+        speakNaturalReply(textContent);
       }
     },
   });
