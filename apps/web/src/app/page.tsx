@@ -287,11 +287,15 @@ export default function GeniePage() {
         const p = part as unknown as {
           type: string;
           state?: string;
-          output?: { cart?: CartState; order?: OrderState };
+          output?: { cart?: CartState; order?: OrderState; user?: UserProfile };
         };
         if (p.state === 'output-available' && p.output) {
           if (p.output.cart) {
             setCart(p.output.cart);
+          }
+          if (p.type === 'tool-update_profile' && p.output.user) {
+            setUser(p.output.user);
+            refreshCartAndOrders();
           }
           if (p.type === 'tool-place_order' && p.output.order) {
             setCart(null);
