@@ -287,6 +287,7 @@ export async function listUserOrders(db: DbInstance, userId: string) {
     .select({
       order: schema.orders,
       restaurantName: schema.restaurants.name,
+      restaurantCity: schema.restaurants.city,
       cuisine: schema.restaurants.cuisine,
     })
     .from(schema.orders)
@@ -299,6 +300,7 @@ export async function listUserOrders(db: DbInstance, userId: string) {
     orderId: r.order.id,
     restaurantId: r.order.restaurantId,
     restaurantName: r.restaurantName,
+    restaurantCity: r.restaurantCity,
     cuisine: r.cuisine,
     status: r.order.status,
     totalAmount: r.order.totalAmount,

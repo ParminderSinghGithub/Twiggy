@@ -74,6 +74,7 @@ export default function GeniePage() {
   const [cart, setCart] = useState<CartState | null>(null);
   const [orders, setOrders] = useState<OrderState[]>([]);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -84,6 +85,16 @@ export default function GeniePage() {
   const [signupAllergens, setSignupAllergens] = useState('');
   const [signupBudget, setSignupBudget] = useState('500');
   const [authError, setAuthError] = useState('');
+
+  // Edit profile state
+  const [editName, setEditName] = useState('');
+  const [editCity, setEditCity] = useState('Bengaluru');
+  const [editAddress, setEditAddress] = useState('');
+  const [editDiet, setEditDiet] = useState<'veg' | 'jain' | 'eggetarian' | 'nonveg'>('veg');
+  const [editAllergens, setEditAllergens] = useState('');
+  const [editBudget, setEditBudget] = useState('500');
+  const [profileError, setProfileError] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
 
   // Voice ordering state (Bonus)
   const [input, setInput] = useState('');
@@ -168,6 +179,22 @@ export default function GeniePage() {
     }
   }
 
+  function loadSavedChatForUser(userId: string) {
+    try {
+      const raw = localStorage.getItem(`twiggy_chat_${userId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setMessages(parsed);
+          return;
+        }
+      }
+    } catch {
+      // ignore corrupted localStorage
+    }
+    setMessages([]);
+  }
+
   // Check saved session on first load; otherwise prompt login/signup
   useEffect(() => {
     const saved = localStorage.getItem('twiggy_token');
@@ -178,6 +205,7 @@ export default function GeniePage() {
           if (data?.user) {
             setToken(saved);
             setUser(data.user);
+            loadSavedChatForUser(data.user.id);
             refreshCartAndOrders(saved);
           } else {
             localStorage.removeItem('twiggy_token');
@@ -195,7 +223,7 @@ export default function GeniePage() {
     tokenRef.current = nextToken;
     setToken(nextToken);
     setUser(nextUser);
-    setMessages([]);
+    loadSavedChatForUser(nextUser.id);
     setCart(null);
     setOrders([]);
     setShowAuthModal(false);
@@ -280,8 +308,73 @@ export default function GeniePage() {
   useEffect(() => {
     if (token && status === 'ready') {
       refreshCartAndOrders(token);
+      if (user?.id) {
+        try {
+          localStorage.setItem(`twiggy_chat_${user.id}`, JSON.stringify(messages));
+        } catch {
+          // ignore quota errors
+        }
+      }
     }
-  }, [status, token]);
+  }, [status, token, messages, user?.id]);
+
+  function openEditProfile() {
+    if (!user) return;
+    setEditName(user.name);
+    setEditCity(user.city);
+    setEditAddress(user.address);
+    setEditDiet(user.diet);
+    setEditAllergens(user.allergens.join(', '));
+    setEditBudget(String(user.defaultBudget));
+    setProfileError('');
+    setShowProfileModal(true);
+  }
+
+  async function handleProfileSave(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token) return;
+    setProfileSaving(true);
+    setProfileError('');
+    try {
+      const res = await fetch(`${API_URL}/api/profile`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: editName.trim() || user?.name,
+          city: editCity,
+          address: editAddress.trim(),
+          diet: editDiet,
+          allergens: editAllergens
+            .split(',')
+            .map((s) => s.trim().toLowerCase())
+            .filter(Boolean),
+          defaultBudget: Number(editBudget) || 500,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setProfileError(data.message || 'Failed to update profile');
+        return;
+      }
+      setUser(data.user);
+      setShowProfileModal(false);
+      refreshCartAndOrders(token);
+    } catch {
+      setProfileError('Could not reach API server.');
+    } finally {
+      setProfileSaving(false);
+    }
+  }
+
+  function handleClearChat() {
+    setMessages([]);
+    if (user?.id) {
+      localStorage.removeItem(`twiggy_chat_${user.id}`);
+    }
+  }
 
   async function handleAuthSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -404,9 +497,14 @@ export default function GeniePage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           {user && (
-            <div className="hidden items-center gap-2 rounded-lg border border-[#232a3b] bg-[#161b29] px-3 py-1.5 text-xs md:flex">
+            <button
+              type="button"
+              onClick={openEditProfile}
+              title="Click to edit profile (address, diet, allergens, budget)"
+              className="hidden items-center gap-2 rounded-lg border border-[#232a3b] bg-[#161b29] px-3 py-1.5 text-xs transition hover:border-orange-500/60 md:flex"
+            >
               <User className="h-3.5 w-3.5 text-orange-400" />
               <span className="font-medium text-white">{user.name}</span>
               <span className="text-gray-500">•</span>
@@ -419,7 +517,21 @@ export default function GeniePage() {
                   <span className="text-rose-400">No {user.allergens.join(', ')}</span>
                 </>
               )}
-            </div>
+              <span className="ml-1 rounded bg-[#232a3b] px-1.5 py-0.5 text-[10px] text-gray-300">
+                Edit
+              </span>
+            </button>
+          )}
+
+          {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearChat}
+              title="Clear Chat History"
+              className="rounded-lg border border-[#232a3b] bg-[#161b29] px-2.5 py-1.5 text-xs text-gray-300 hover:border-rose-500/50 hover:text-white"
+            >
+              Clear Chat
+            </button>
           )}
 
           <button
@@ -777,77 +889,101 @@ export default function GeniePage() {
               </button>
             </div>
 
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Email"
-              required
-              className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
-            />
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Password"
-              required
-              className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
-            />
+            <div>
+              <label className="mb-1 block text-xs font-medium text-gray-300">Email</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                required
+                className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-gray-300">Password</label>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="At least 6 characters"
+                required
+                className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+              />
+            </div>
 
             {authMode === 'signup' && (
               <>
-                <input
-                  value={signupName}
-                  onChange={(e) => setSignupName(e.target.value)}
-                  placeholder="Full Name"
-                  required
-                  className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
-                />
-                <input
-                  value={signupAddress}
-                  onChange={(e) => setSignupAddress(e.target.value)}
-                  placeholder="Delivery Address (e.g. 12th Main, Indiranagar)"
-                  required
-                  className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={signupCity}
-                    onChange={(e) => setSignupCity(e.target.value)}
-                    className="rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
-                  >
-                    {['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Pune', 'Chennai'].map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={signupDiet}
-                    onChange={(e) => setSignupDiet(e.target.value as any)}
-                    className="rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
-                  >
-                    <option value="veg">Veg</option>
-                    <option value="jain">Jain</option>
-                    <option value="eggetarian">Eggetarian</option>
-                    <option value="nonveg">Non-Veg</option>
-                  </select>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-300">Full Name</label>
+                  <input
+                    value={signupName}
+                    onChange={(e) => setSignupName(e.target.value)}
+                    placeholder="e.g. Parminder Singh"
+                    required
+                    className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-300">Delivery Address</label>
+                  <input
+                    value={signupAddress}
+                    onChange={(e) => setSignupAddress(e.target.value)}
+                    placeholder="e.g. 12th Main, Indiranagar"
+                    required
+                    className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+                  />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <input
-                    value={signupAllergens}
-                    onChange={(e) => setSignupAllergens(e.target.value)}
-                    placeholder="Allergens (e.g. peanut, dairy)"
-                    className="rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
-                  />
-                  <input
-                    type="number"
-                    min={50}
-                    value={signupBudget}
-                    onChange={(e) => setSignupBudget(e.target.value)}
-                    placeholder="Default Budget (₹)"
-                    className="rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
-                  />
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-gray-300">City</label>
+                    <select
+                      value={signupCity}
+                      onChange={(e) => setSignupCity(e.target.value)}
+                      className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+                    >
+                      {['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Pune', 'Chennai'].map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-gray-300">Dietary Preference</label>
+                    <select
+                      value={signupDiet}
+                      onChange={(e) => setSignupDiet(e.target.value as any)}
+                      className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+                    >
+                      <option value="veg">Veg</option>
+                      <option value="jain">Jain</option>
+                      <option value="eggetarian">Eggetarian</option>
+                      <option value="nonveg">Non-Veg</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-gray-300">Allergens</label>
+                    <input
+                      value={signupAllergens}
+                      onChange={(e) => setSignupAllergens(e.target.value)}
+                      placeholder="e.g. peanut, dairy"
+                      className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-gray-300">Default Budget (₹)</label>
+                    <input
+                      type="number"
+                      min={50}
+                      value={signupBudget}
+                      onChange={(e) => setSignupBudget(e.target.value)}
+                      placeholder="500"
+                      className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+                    />
+                  </div>
                 </div>
               </>
             )}
@@ -867,6 +1003,110 @@ export default function GeniePage() {
               className="w-full rounded-lg border border-[#2a3347] bg-[#181e2c] py-2 text-xs font-medium text-gray-300 hover:border-orange-500/50 hover:text-white"
             >
               Try Demo Account (Aarav • Veg • No Peanut)
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Edit Profile Modal */}
+      {showProfileModal && user && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <form
+            onSubmit={handleProfileSave}
+            className="w-full max-w-md space-y-3 rounded-2xl border border-[#232a3b] bg-[#131722] p-6"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-white">Edit Profile & Preferences</h3>
+              <button
+                type="button"
+                onClick={() => setShowProfileModal(false)}
+                className="text-xs text-gray-400 hover:text-white"
+              >
+                Close
+              </button>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-gray-300">Full Name</label>
+              <input
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                required
+                className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-gray-300">Delivery Address</label>
+              <input
+                value={editAddress}
+                onChange={(e) => setEditAddress(e.target.value)}
+                required
+                className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-300">City</label>
+                <select
+                  value={editCity}
+                  onChange={(e) => setEditCity(e.target.value)}
+                  className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+                >
+                  {['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Pune', 'Chennai'].map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-300">Dietary Preference</label>
+                <select
+                  value={editDiet}
+                  onChange={(e) => setEditDiet(e.target.value as any)}
+                  className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+                >
+                  <option value="veg">Veg</option>
+                  <option value="jain">Jain</option>
+                  <option value="eggetarian">Eggetarian</option>
+                  <option value="nonveg">Non-Veg</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-300">Allergens (comma-separated)</label>
+                <input
+                  value={editAllergens}
+                  onChange={(e) => setEditAllergens(e.target.value)}
+                  placeholder="e.g. peanut, dairy"
+                  className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-300">Default Budget (₹)</label>
+                <input
+                  type="number"
+                  min={50}
+                  value={editBudget}
+                  onChange={(e) => setEditBudget(e.target.value)}
+                  required
+                  className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
+                />
+              </div>
+            </div>
+
+            {profileError && <p className="text-xs text-rose-400">{profileError}</p>}
+
+            <button
+              type="submit"
+              disabled={profileSaving}
+              className="w-full rounded-lg bg-orange-500 py-2 text-sm font-medium text-white hover:bg-orange-600 disabled:opacity-50"
+            >
+              {profileSaving ? 'Saving...' : 'Save Changes'}
             </button>
           </form>
         </div>
