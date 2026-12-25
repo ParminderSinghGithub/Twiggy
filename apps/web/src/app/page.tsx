@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
+import ReactMarkdown from 'react-markdown';
 import {
   Bot,
   CheckCircle2,
@@ -132,6 +133,10 @@ export default function GeniePage() {
   const [signupBudget, setSignupBudget] = useState('500');
   const [authError, setAuthError] = useState('');
   const [locating, setLocating] = useState(false);
+  const [addressSuggestions, setAddressSuggestions] = useState<
+    Array<{ label: string; lat: number; lng: number }>
+  >([]);
+  const [activeAddressField, setActiveAddressField] = useState<'signup' | 'edit' | null>(null);
 
   // Edit profile state
   const [editName, setEditName] = useState('');
@@ -386,6 +391,40 @@ export default function GeniePage() {
     }
     return null;
   }
+
+  // Debounced address autocomplete via OpenStreetMap Nominatim (free, no key)
+  useEffect(() => {
+    if (!activeAddressField) return;
+    const query = (activeAddressField === 'signup' ? signupAddress : editAddress).trim();
+    const city = activeAddressField === 'signup' ? signupCity : editCity;
+    if (query.length < 3) {
+      setAddressSuggestions([]);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      try {
+        const q = encodeURIComponent(`${query}, ${city}, India`);
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&q=${q}&limit=4`,
+          { signal: AbortSignal.timeout(3000) }
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as Array<{ display_name: string; lat: string; lon: string }>;
+        setAddressSuggestions(
+          data.map((d) => ({
+            label: d.display_name.split(',').slice(0, 3).join(',').trim(),
+            lat: Number(d.lat),
+            lng: Number(d.lon),
+          }))
+        );
+      } catch {
+        setAddressSuggestions([]);
+      }
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [signupAddress, editAddress, signupCity, editCity, activeAddressField]);
 
   function detectLiveLocation(target: 'signup' | 'edit') {
     if (typeof window === 'undefined' || !('geolocation' in navigator)) {
@@ -750,7 +789,7 @@ export default function GeniePage() {
                   className={`max-w-2xl rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                     m.role === 'user'
                       ? 'bg-orange-500 text-white'
-                      : 'border border-[#232a3b] bg-[#131722] text-gray-100'
+                      : 'min-w-[300px] sm:min-w-[380px] border border-[#232a3b] bg-[#131722] text-gray-100'
                   }`}
                 >
                   {/* Visible MCP Tool-Call Trace (G1) */}
@@ -788,13 +827,13 @@ export default function GeniePage() {
                                 [callId]: !prev[callId],
                               }))
                             }
-                            className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-gray-300 hover:text-white"
+                            className="flex w-full items-center justify-between gap-4 px-3 py-1.5 text-left text-gray-300 hover:text-white"
                           >
-                            <span className="flex items-center gap-1.5 text-[11px]">
-                              <Wrench className="h-3 w-3 text-orange-400" />
+                            <span className="flex items-center gap-2 text-[11px]">
+                              <Wrench className="h-3 w-3 shrink-0 text-orange-400" />
                               <span className="font-medium text-gray-200">{label}</span>
                               <span
-                                className={`rounded px-1.5 py-0.5 text-[10px] ${
+                                className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${
                                   isDone
                                     ? 'bg-emerald-500/15 text-emerald-400'
                                     : 'bg-amber-500/15 text-amber-300'
@@ -803,7 +842,7 @@ export default function GeniePage() {
                                 {isDone ? 'done' : 'working'}
                               </span>
                             </span>
-                            <span className="flex items-center gap-1 text-[10px] text-gray-500">
+                            <span className="flex shrink-0 items-center gap-1 text-[10px] text-gray-500">
                               <span>{isOpen ? 'Hide' : 'Details'}</span>
                               {isOpen ? (
                                 <ChevronDown className="h-3 w-3" />
@@ -828,11 +867,13 @@ export default function GeniePage() {
                       );
                     })}
 
-                  <div className="whitespace-pre-wrap">
-                    {m.parts
-                      ?.filter((p): p is { type: 'text'; text: string } => p.type === 'text')
-                      .map((p) => p.text)
-                      .join('')}
+                  <div className="space-y-2 [&>ol]:list-decimal [&>ol]:pl-5 [&>p]:leading-relaxed [&>ul]:list-disc [&>ul]:pl-5 [&_code]:rounded [&_code]:bg-[#1e2638] [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_strong]:font-semibold [&_strong]:text-white">
+                    <ReactMarkdown>
+                      {m.parts
+                        ?.filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+                        .map((p) => p.text)
+                        .join('')}
+                    </ReactMarkdown>
                   </div>
                 </div>
               </div>
@@ -1157,7 +1198,7 @@ export default function GeniePage() {
 
             {authMode === 'signup' && (
               <>
-                <div>
+                <div className="relative">
                   <div className="mb-1 flex items-center justify-between">
                     <label className="block text-xs font-medium text-gray-300">Delivery Address</label>
                     <button
@@ -1172,7 +1213,9 @@ export default function GeniePage() {
                   </div>
                   <input
                     value={signupAddress}
+                    onFocus={() => setActiveAddressField('signup')}
                     onChange={(e) => {
+                      setActiveAddressField('signup');
                       setSignupAddress(e.target.value);
                       setSignupCoords(null);
                     }}
@@ -1180,6 +1223,28 @@ export default function GeniePage() {
                     required
                     className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
                   />
+                  {activeAddressField === 'signup' && addressSuggestions.length > 0 && (
+                    <div className="absolute z-20 mt-1 w-full rounded-lg border border-[#2b3449] bg-[#161b29] shadow-xl">
+                      {addressSuggestions.map((s, idx) => (
+                        <button
+                          key={`${s.lat}-${s.lng}-${idx}`}
+                          type="button"
+                          onClick={() => {
+                            setSignupAddress(s.label);
+                            setSignupCoords({ lat: s.lat, lng: s.lng });
+                            setAddressSuggestions([]);
+                            setActiveAddressField(null);
+                          }}
+                          className="block w-full truncate border-b border-[#232a3b] px-3 py-2 text-left text-xs text-gray-200 last:border-b-0 hover:bg-[#1f2638]"
+                        >
+                          {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <p className="mt-1 text-[11px] text-gray-500">
+                    Use Live Location or pick a suggested area for accurate delivery ETA; otherwise city centre is used.
+                  </p>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
@@ -1275,7 +1340,7 @@ export default function GeniePage() {
               />
             </div>
 
-            <div>
+            <div className="relative">
               <div className="mb-1 flex items-center justify-between">
                 <label className="block text-xs font-medium text-gray-300">Delivery Address</label>
                 <button
@@ -1290,13 +1355,37 @@ export default function GeniePage() {
               </div>
               <input
                 value={editAddress}
+                onFocus={() => setActiveAddressField('edit')}
                 onChange={(e) => {
+                  setActiveAddressField('edit');
                   setEditAddress(e.target.value);
                   setEditCoords(null);
                 }}
                 required
                 className="w-full rounded-lg border border-[#232a3b] bg-[#181e2c] px-3 py-2 text-sm text-white"
               />
+              {activeAddressField === 'edit' && addressSuggestions.length > 0 && (
+                <div className="absolute z-20 mt-1 w-full rounded-lg border border-[#2b3449] bg-[#161b29] shadow-xl">
+                  {addressSuggestions.map((s, idx) => (
+                    <button
+                      key={`${s.lat}-${s.lng}-${idx}`}
+                      type="button"
+                      onClick={() => {
+                        setEditAddress(s.label);
+                        setEditCoords({ lat: s.lat, lng: s.lng });
+                        setAddressSuggestions([]);
+                        setActiveAddressField(null);
+                      }}
+                      className="block w-full truncate border-b border-[#232a3b] px-3 py-2 text-left text-xs text-gray-200 last:border-b-0 hover:bg-[#1f2638]"
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="mt-1 text-[11px] text-gray-500">
+                Use Live Location or pick a suggested area for accurate delivery ETA; otherwise city centre is used.
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
