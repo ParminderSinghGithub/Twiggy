@@ -888,18 +888,22 @@ export default function GeniePage() {
       <div className="flex flex-1 overflow-hidden">
         {/* Chat Column */}
         <main className={`${mobileTab === 'chat' ? 'flex' : 'hidden'} flex-1 flex-col overflow-hidden lg:flex`}>
-          <div className="flex-1 space-y-4 overflow-y-auto p-5">
+          <div
+            className={`flex-1 overflow-y-auto p-5 ${
+              messages.length === 0 ? 'flex flex-col justify-center' : 'space-y-4'
+            }`}
+          >
             {messages.length === 0 && (
-              <div className="mx-auto mt-8 max-w-2xl rounded-2xl border border-white/[0.08] bg-[#111520]/90 p-7 text-center shadow-2xl shadow-black/30">
-                <div className="mx-auto mb-3 flex justify-center">
-                  <TwiggyLogo className="h-12 w-12 shadow-lg shadow-orange-500/25" />
+              <div className="mx-auto w-full max-w-2xl rounded-2xl border border-white/[0.08] bg-[#111520]/90 p-6 text-center shadow-2xl shadow-black/30">
+                <div className="mx-auto mb-2.5 flex justify-center">
+                  <TwiggyLogo className="h-11 w-11 shadow-lg shadow-orange-500/25" />
                 </div>
-                <h2 className="text-xl font-semibold tracking-tight text-white">Hi, I&apos;m Genie!</h2>
-                <p className="mx-auto mt-1.5 max-w-md text-sm text-gray-400">
+                <h2 className="text-lg font-semibold tracking-tight text-white">Hi, I&apos;m Genie!</h2>
+                <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-gray-400">
                   Ask in English or Hinglish. I respect your diet, filter out your allergens, and always show an order
                   preview before placing it.
                 </p>
-                <div className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {starterPrompts.map(({ text, tag, Icon }) => (
                     <button
                       key={text}
@@ -1075,16 +1079,21 @@ export default function GeniePage() {
           } flex-col gap-4 overflow-y-auto border-l border-white/[0.08] bg-[#0d1018] p-4 lg:flex lg:w-96`}
         >
           {/* Live Cart Panel */}
-          <section className="rounded-2xl border border-[#232a3b] bg-[#131722] p-4">
+          <section className="rounded-2xl border border-white/[0.08] bg-[#111520] p-4 shadow-lg shadow-black/20">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <ShoppingBag className="h-4 w-4 text-orange-400" />
+                <ShoppingBag className="h-4 w-4 text-[#ff6b2b]" />
                 <h2 className="text-sm font-semibold text-white">Your Cart</h2>
+                {cart && cart.itemCount > 0 && (
+                  <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-[10px] font-medium text-orange-300">
+                    {cart.itemCount} {cart.itemCount === 1 ? 'item' : 'items'}
+                  </span>
+                )}
               </div>
               {cart && cart.items.length > 0 && (
                 <button
                   onClick={clearUserCart}
-                  className="flex items-center gap-1 text-xs text-gray-400 hover:text-rose-400"
+                  className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-gray-400 transition hover:bg-rose-500/10 hover:text-rose-400"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   Clear
@@ -1093,19 +1102,19 @@ export default function GeniePage() {
             </div>
 
             {!token ? (
-              <p className="py-4 text-center text-xs text-gray-500">
+              <div className="rounded-xl border border-dashed border-white/[0.08] py-5 text-center text-xs text-gray-500">
                 Please log in or sign up to view your cart.
-              </p>
+              </div>
             ) : !cart || cart.items.length === 0 ? (
-              <p className="py-4 text-center text-xs text-gray-500">
+              <div className="rounded-xl border border-dashed border-white/[0.08] py-5 text-center text-xs text-gray-500">
                 Your cart is empty. Ask Genie to find a dish!
-              </p>
+              </div>
             ) : (
               <div className="space-y-3">
-                <div className="flex items-center justify-between text-xs text-gray-400">
+                <div className="flex items-center justify-between rounded-lg bg-[#161b29] px-2.5 py-1.5 text-xs">
                   <span className="font-medium text-orange-300">{cart.restaurant?.name}</span>
-                  <span className="flex items-center gap-1">
-                    <Clock className="h-3 w-3" /> {cart.etaMinutes} min
+                  <span className="flex items-center gap-1 text-gray-300">
+                    <Clock className="h-3 w-3 text-[#ff6b2b]" /> ~{cart.etaMinutes} min
                   </span>
                 </div>
 
@@ -1113,23 +1122,25 @@ export default function GeniePage() {
                   {cart.items.map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between rounded-xl bg-[#181e2c] px-3 py-2 text-xs"
+                      className="flex items-center justify-between rounded-xl border border-white/[0.05] bg-[#161b29] px-3 py-2 text-xs"
                     >
-                      <div className="pr-2">
-                        <div className="font-medium text-white">{item.name}</div>
-                        <div className="text-gray-400">₹{item.unitPrice} each</div>
+                      <div className="min-w-0 flex-1 pr-2">
+                        <div className="truncate font-medium text-white">{item.name}</div>
+                        <div className="text-[11px] text-gray-400">
+                          ₹{item.unitPrice} × {item.quantity} = <span className="text-gray-200">₹{item.lineTotal}</span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <button
                           onClick={() => updateCartQty(item.dishId, item.quantity - 1)}
-                          className="h-6 w-6 rounded bg-[#232a3b] text-gray-200 hover:bg-orange-500"
+                          className="h-6 w-6 rounded-md border border-white/[0.08] bg-[#1f2638] text-gray-200 transition hover:border-orange-500/50 hover:bg-[#ff5200] hover:text-white"
                         >
                           -
                         </button>
-                        <span className="w-4 text-center font-medium">{item.quantity}</span>
+                        <span className="w-4 text-center font-semibold text-white">{item.quantity}</span>
                         <button
                           onClick={() => updateCartQty(item.dishId, item.quantity + 1)}
-                          className="h-6 w-6 rounded bg-[#232a3b] text-gray-200 hover:bg-orange-500"
+                          className="h-6 w-6 rounded-md border border-white/[0.08] bg-[#1f2638] text-gray-200 transition hover:border-orange-500/50 hover:bg-[#ff5200] hover:text-white"
                         >
                           +
                         </button>
@@ -1138,6 +1149,12 @@ export default function GeniePage() {
                   ))}
                 </div>
 
+                {cart.exceedsBudget && !cart.requiresHighValueConfirmation && user && (
+                  <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
+                    Above your default ₹{user.defaultBudget} budget
+                  </div>
+                )}
+
                 {cart.requiresHighValueConfirmation && (
                   <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-300">
                     <ShieldAlert className="h-4 w-4 shrink-0" />
@@ -1145,39 +1162,49 @@ export default function GeniePage() {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between border-t border-[#232a3b] pt-2 text-sm font-semibold text-white">
+                <div className="flex items-center justify-between border-t border-white/[0.08] pt-2.5 text-sm font-semibold text-white">
                   <span>Total</span>
-                  <span>₹{cart.totalAmount}</span>
+                  <span className="text-[#ff7a33]">₹{cart.totalAmount}</span>
                 </div>
               </div>
             )}
           </section>
 
           {/* Live Order Tracker (G3 SSE) */}
-          <section className="rounded-2xl border border-[#232a3b] bg-[#131722] p-4">
-            <div className="mb-3 flex items-center gap-2">
-              <Package className="h-4 w-4 text-emerald-400" />
-              <h2 className="text-sm font-semibold text-white">Live Orders</h2>
+          <section className="rounded-2xl border border-white/[0.08] bg-[#111520] p-4 shadow-lg shadow-black/20">
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Package className="h-4 w-4 text-emerald-400" />
+                <h2 className="text-sm font-semibold text-white">Live Orders</h2>
+              </div>
+              {orders.length > 0 && (
+                <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-gray-300">
+                  {orders.length}
+                </span>
+              )}
             </div>
 
             {!token ? (
-              <p className="py-4 text-center text-xs text-gray-500">
+              <div className="rounded-xl border border-dashed border-white/[0.08] py-5 text-center text-xs text-gray-500">
                 Please log in or sign up to track your orders.
-              </p>
+              </div>
             ) : orders.length === 0 ? (
-              <p className="py-4 text-center text-xs text-gray-500">No orders placed yet.</p>
+              <div className="rounded-xl border border-dashed border-white/[0.08] py-5 text-center text-xs text-gray-500">
+                No orders placed yet.
+              </div>
             ) : (
               <div className="space-y-3">
                 {orders.slice(0, 4).map((ord) => {
                   const stepIdx = ORDER_STEPS.indexOf(ord.status);
                   const isCancelled = ord.status === 'CANCELLED';
+                  const itemsSummary = ord.items?.map((i) => `${i.quantity}× ${i.name}`).join(', ');
                   return (
                     <div
                       key={ord.orderId}
-                      className="rounded-xl border border-[#232a3b] bg-[#181e2c] p-3 text-xs"
+                      className="rounded-xl border border-white/[0.06] bg-[#161b29] p-3 text-xs"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono font-semibold text-white">{ord.orderId}</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] font-semibold text-white">{ord.orderId}</span>
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                             isCancelled
@@ -1190,21 +1217,33 @@ export default function GeniePage() {
                           {ord.status.replace(/_/g, ' ')}
                         </span>
                       </div>
-                      <div className="mt-1 text-gray-400">
-                        {ord.restaurantName ?? ord.restaurantId} • ₹{ord.totalAmount} • ETA {ord.etaMinutes}m
+                      <div className="mt-1 font-medium text-gray-200">
+                        {ord.restaurantName ?? ord.restaurantId} • ₹{ord.totalAmount}
                       </div>
+                      {itemsSummary && (
+                        <div className="mt-0.5 truncate text-[11px] text-gray-400" title={itemsSummary}>
+                          {itemsSummary}
+                        </div>
+                      )}
 
                       {!isCancelled && (
-                        <div className="mt-2.5 flex gap-1">
-                          {ORDER_STEPS.map((s, idx) => (
-                            <div
-                              key={s}
-                              title={s}
-                              className={`h-1.5 flex-1 rounded-full ${
-                                idx <= stepIdx ? 'bg-emerald-400' : 'bg-[#2a3347]'
-                              }`}
-                            />
-                          ))}
+                        <div className="mt-2.5">
+                          <div className="flex gap-1">
+                            {ORDER_STEPS.map((s, idx) => (
+                              <div
+                                key={s}
+                                title={s.replace(/_/g, ' ')}
+                                className={`h-1.5 flex-1 rounded-full transition-colors ${
+                                  idx <= stepIdx ? 'bg-emerald-400' : 'bg-[#2a3347]'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                          <div className="mt-1 flex justify-between text-[9px] text-gray-500">
+                            <span>Placed</span>
+                            <span>Preparing</span>
+                            <span>Delivered</span>
+                          </div>
                         </div>
                       )}
 
