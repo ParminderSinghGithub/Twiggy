@@ -101,7 +101,7 @@ Returns `{"token": "...", "user": {...}}`. Pass `Authorization: Bearer <token>` 
 | **M6** End-to-End Evals | Done | `evals/run_evals.ts` — 25/25 (100.0%), 0 violations |
 | **G1** Streaming Tool-Call Trace | Done | Human-readable tool pills with expandable JSON details |
 | **G2** Order Preference Memory | Done | City-scoped repeat suggestions + cross-city order history |
-| **G3** Live Order Tracking (SSE) | Done | Real-time order updates pushed via `/api/orders/stream/sse` |
+| **G3** Live Order Tracking (SSE) | Done | Real-time order updates pushed via `/api/orders/stream/sse` to the Live Orders panel |
 | **Bonus** Hinglish, Weather/Time, Voice | Done | Per-turn English/Hinglish matching, weather/time hints, Web Speech API |
 
 ---
@@ -137,12 +137,15 @@ Observed results (`npx tsx evals/run_evals.ts --limit=25` against Neon PostgreSQ
 
 ---
 
+## Key Debugging & Iteration Track Record
+1. **M6 Eval Fix (`1/25` → `25/25`)**: Initial evals failed with `tools=0` because `@ai-sdk/google@1.2.x` did not round-trip Gemini's `thought_signature` in multi-step `functionCall` parts; upgrading to AI SDK v5 resolved multi-step tool calling to `25/25 (100.0%)`.
+2. **Multi-Turn Quantity Edit (`"make it two"`)**: `add_to_cart` initially only incremented (`+quantity`), causing repeated `+2` calls; added `mode: "add" | "set"` (default `"add"` for external MCP compatibility) so Genie can set exact quantities cleanly.
+3. **React Stale Closures & Live Sync**: Fixed `401` auth headers, 1-turn cart lag, and silent TTS toggles inside `useChat` using refs (`tokenRef`, `ttsEnabledRef`) and direct mid-stream tool-output syncing.
+4. **Cross-City Order History & Location**: Scoped `"your usual"` repeat suggestions to `user.city` while keeping full cross-city order history visible, and added live GPS + Nominatim geocoding for accurate delivery ETAs.
+5. **Production Deployment Hardening**: Added root `start`/`build:api` scripts for Railway Railpack and normalized `NEXT_PUBLIC_API_URL` in Vercel to prevent relative-URL 404s.
+
+---
+
 ## AI Usage Log
 - **Development Workflow**: Designed the system architecture, PostgreSQL schema, deterministic guardrail invariants, and deployment pipeline; used AI coding assistance (Google Antigravity) to accelerate boilerplate scaffolding, UI iteration, and test-case expansion, with every file reviewed, debugged, and verified end-to-end.
 - **Runtime Agent LLM**: `gemini-2.5-flash` via Vercel AI SDK v5 (`@ai-sdk/google@^2.0.116`) driving Genie over Twiggy's `/mcp` Streamable HTTP endpoint.
-- **Key Debugging & Iteration Track Record**:
-  1. **M6 Eval Fix (`1/25` → `25/25`)**: Initial evals failed with `tools=0` because `@ai-sdk/google@1.2.x` did not round-trip Gemini's `thought_signature` in multi-step `functionCall` parts; upgrading to AI SDK v5 resolved multi-step tool calling to `25/25 (100.0%)`.
-  2. **Multi-Turn Quantity Edit (`"make it two"`)**: `add_to_cart` initially only incremented (`+quantity`), causing repeated `+2` calls; added `mode: "add" | "set"` (default `"add"` for external MCP compatibility) so Genie can set exact quantities cleanly.
-  3. **React Stale Closures & Live Sync**: Fixed `401` auth headers, 1-turn cart lag, and silent TTS toggles inside `useChat` using refs (`tokenRef`, `ttsEnabledRef`) and direct mid-stream tool-output syncing.
-  4. **Cross-City Order History & Location**: Scoped `"your usual"` repeat suggestions to `user.city` while keeping full cross-city order history visible, and added live GPS + Nominatim geocoding for accurate delivery ETAs.
-  5. **Production Deployment Hardening**: Added root `start`/`build:api` scripts for Railway Railpack and normalized `NEXT_PUBLIC_API_URL` in Vercel to prevent relative-URL 404s.
